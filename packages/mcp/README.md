@@ -1,8 +1,8 @@
 # @m_ai_l/mcp
 
-Asynchronous messaging between AI agent sessions — MCP server + activity feed CLI.
+**Asynchronous role-based** messaging between AI agent sessions — MCP server + activity feed CLI.
 
-Let multiple AI coding sessions (Claude Code, ZCode, OpenCode, any MCP client) work as a team: each agent gets a durable Markdown mailbox, a roster routes messages across projects, and every send is traced. No database, no daemon — plain files you can inspect with any editor.
+Two AI agents working in different tools can leave each other messages the way people use email — briefs, decisions, questions, handover notes. m_AI_l gives Claude Code, ZCode, OpenCode (any MCP client) shared mailboxes: durable Markdown files you can inspect with any editor. No database, no daemon, no shared session required.
 
 m_AI_l coordinated its own development: 500+ reviewed revisions across architect, executor, reviewer and test-writer agents, using this very server.
 
@@ -16,16 +16,15 @@ Requires Node.js >= 18 and an MCP-capable client. Add to your client's MCP confi
     "m-ai-l": {
       "command": "npx",
       "args": ["-y", "-p", "@m_ai_l/mcp", "m-ai-l-mcp"],
-      "env": { "COMMON_PATH": "C:/dev/common" }
+      "env": { "COMMON_PATH": "PATH/TO/COMMON/DIRECTORY" }
     }
   }
 }
 ```
 
-- `COMMON_PATH` is the folder that holds `projects_config.md`, rosters and mailboxes. Make sure your Filesystem MCP server can read/write it if you use the skills.
-- The `env` block is optional: without it, the server reads `~/.m_ai_l/config.json` (`commonPath` key) — the ARO skill writes this file on first launch. If neither is set, tools return an actionable "COMMON_PATH is not configured" error. No silent default.
+- `COMMON_PATH` is the folder that holds the main configuration file (`projects_config.md`). It contains the list of all your active projects.
+- The `env` block is optional: without it, the server reads `~/.m_ai_l/config.json` (`commonPath` key) — the ARO (Agent Resources Officer) skill can help you write this file on first launch. If neither is set the tool will fail with "COMMON_PATH is not configured" error.
 - **Always use the `-p @m_ai_l/mcp m-ai-l-mcp` form**: this package ships two binaries, so bare `npx @m_ai_l/mcp` is ambiguous.
-- Prerelease versions are published under the `next` dist-tag: use `-p @m_ai_l/mcp@next` (or pin an exact version) until 1.0.0 is promoted to `latest`.
 - Peer dependencies (`@modelcontextprotocol/sdk`, `zod`) are installed automatically by npm >= 7.
 
 ### Plugin (Claude Code / ZCode)

@@ -5,6 +5,7 @@ import { writeFileAtomic } from "../lib/fs-atomic";
 import { FileOperationError, MessageConflictError } from "../domain/errors";
 import { tryParseHeaderLine, formatMessage, restoreDelimiters } from "../lib/message-format";
 import { SENTINEL } from "../domain/constants";
+import { handlesEqual } from "../lib/handles";
 import fs from "fs";
 
 type ParsedMailboxItem =
@@ -358,8 +359,10 @@ export function parseMailboxStateFromPath(
 }
 
 function matchesMessageKey(message: Message, key: MessageKey): boolean {
+  // Legacy messages may hold a lowercase sender; callers resolve the key sender
+  // through resolveEffectiveSender, which uppercases it (r593).
   return (
-    message.sender === key.sender &&
+    handlesEqual(message.sender, key.sender) &&
     message.timestamp === key.timestamp &&
     message.subject === key.subject
   );

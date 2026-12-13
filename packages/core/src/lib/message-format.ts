@@ -8,6 +8,9 @@ import { Message, Priority } from "../domain/types";
 const TIMESTAMP_RE = /^\d{8}-\d{4}$/;
 const CANONICAL_RE = /^(.+?) \/\/ (.+?) \/\/ (.+?) \/\/ (.+?) \/\/ ?(.*)$/;
 const NO_PRIORITY_RE = /^(.+?) \/\/ (.+?) \/\/ (.+?) \/\/ ?(.*)$/;
+// N1: roster-like sender — simple handle or PROJECT/HANDLE. Case-insensitive
+// like HANDLE_SYNTAX_RE: a lowercase project prefix must not drop a message.
+const SENDER_RE = /^[A-Za-z0-9_]+(\/[A-Za-z0-9_]+)?$/;
 
 /**
  * Field delimiter and its escape character.
@@ -22,28 +25,34 @@ const NO_PRIORITY_RE = /^(.+?) \/\/ (.+?) \/\/ (.+?) \/\/ ?(.*)$/;
  *
  * To keep the on-disk format unambiguous, every field is serialized with ` // `
  * escaped to `‖` (U+2016 DOUBLE VERTICAL LINE), and the escape is restored to
- * ` // ` on read. `‖` is a single character that does not occur in normal
- * message text. This applies to newly written content only; existing on-disk
- * messages are never migrated (adjudication D2).
+ * ` // ` on read. A native `‖` in message text is doubled (`‖` → `‖‖`) before
+ * serialization so it cannot be confused with an escaped delimiter; restore is
+ * a single left-to-right pass (`‖‖` → `‖`, `‖` → ` // `), which also keeps
+ * legacy files written with the old single-`‖` codec readable. `‖` is a
+ * character that does not occur in normal message text. This applies to newly
+ * written content only; existing on-disk messages are never migrated
+ * (adjudication D2).
  */
 const DELIMITER = " // ";
 const ESCAPE = "\u2016"; // ‖ U+2016 DOUBLE VERTICAL LINE
 
 /**
- * Replace every field delimiter ` // ` with the escape character. Applied to
- * each field before serialization so a field value can never inject a
- * delimiter (nor a header-looking body line).
+ * Escape a field for serialization: a native `‖` is doubled first, then every
+ * field delimiter ` // ` becomes `‖`. The output carries no raw delimiter, so
+ * it can never re-split the field or re-interpret as a header line.
  */
 export function escapeDelimiters(text: string): string {
-  return text.split(DELIMITER).join(ESCAPE);
+  return text.split(ESCAPE).join(ESCAPE + ESCAPE).split(DELIMITER).join(ESCAPE);
 }
 
 /**
- * Reverse of `escapeDelimiters`: restore `‖` back to ` // `. Applied to every
- * field after parsing so callers see the original text.
+ * Reverse of `escapeDelimiters`, in a single left-to-right pass so the doubled
+ * native marker (`‖‖`) is never re-expanded by the delimiter rule. A lone
+ * `‖` restores to ` // ` — this also keeps legacy files (written with the old
+ * single-`‖` codec) readable.
  */
 export function restoreDelimiters(text: string): string {
-  return text.split(ESCAPE).join(DELIMITER);
+  return text.replace(/\u2016\u2016|\u2016/g, (hit) => (hit === ESCAPE + ESCAPE ? ESCAPE : DELIMITER));
 }
 
 /**
@@ -59,11 +68,18 @@ export function normalizePriority(value: string): Priority {
 /**
  * Try to parse a message header line.
  * Returns the parsed message and warning count, or null if the line doesn't match.
+ * N1: a matched line whose sender is not a roster-like handle (SENDER_RE) is
+ * rejected — it degrades to a body continuation / invalid line, never a
+ * phantom message. Timestamp validity is NOT a rejection gate (D2 leniency):
+ * malformed timestamps parse with a warning.
  */
 export function tryParseHeaderLine(line: string): { message: Message; warning_count: number } | null {
   const canonicalMatch = line.match(CANONICAL_RE);
   if (canonicalMatch) {
     const [, sender, timestamp, priorityCandidate, subject, body] = canonicalMatch;
+    if (!SENDER_RE.test(sender.trim())) {
+      return null;
+    }
     let warning_count = 0;
     const priority = normalizePriority(priorityCandidate.trim());
     if (priorityCandidate.trim() !== priority) {
@@ -89,6 +105,9 @@ export function tryParseHeaderLine(line: string): { message: Message; warning_co
   }
   const [, sender, timestamp, subject, body] = noPriorityMatch;
   if (!sender.trim() || !timestamp.trim() || !subject.trim()) {
+    return null;
+  }
+  if (!SENDER_RE.test(sender.trim())) {
     return null;
   }
   let warning_count = 1;

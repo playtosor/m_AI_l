@@ -56,7 +56,7 @@ jest.mock("../lib/paths", () => {
 });
 
 import { writeMail } from "../services/write-mail";
-import { initMailbox } from "../repositories/mailbox-repo";
+import { initMailbox, readMessagesFromPath } from "../repositories/mailbox-repo";
 import { RosterEntryInactiveError, RosterEntryNotFoundError } from "../domain/errors";
 import { HUMAN_HANDLE } from "../domain/constants";
 
@@ -173,6 +173,49 @@ describe("write-mail", () => {
     expect(mailboxContent).toContain("MAILEXPORT/ARCHI //");
   });
 
+  it("round-trips a lowercase sender as one uppercase qualified message", () => {
+    fs.writeFileSync(
+      rosterFile,
+      "| Handle | Role | Mailbox | Status |\n" +
+      "|--------|------|---------|--------|\n" +
+      "| ARCHI | Sender Role | mailbox_ARCHI.md | active |\n" +
+      "| RECIPIENT | Recipient Role | mailbox_RECIPIENT.md | active |\n"
+    );
+    initMailbox(tempDir, "ARCHI");
+    initMailbox(tempDir, "RECIPIENT");
+
+    const result = writeMail("TEST", "archi", "RECIPIENT", "M", "RoundTrip", "Body", undefined, "mailexport");
+    expect(result.effectiveSender).toBe("MAILEXPORT/ARCHI");
+    // Uppercase normalisation must not break the case-insensitive roster lookup
+    // used for the sender outbox (mail-routing resolveMemberOutboxPath).
+    expect(result.outboxWriteFailed).toBe(false);
+
+    const messages = readMessagesFromPath(path.join(tempDir, "mailbox_RECIPIENT.md"));
+    expect(messages).toHaveLength(1);
+    expect(messages[0].sender).toBe("MAILEXPORT/ARCHI");
+  });
+
+  it("round-trips a mismatched-prefix sender as one readable message", () => {
+    fs.writeFileSync(
+      rosterFile,
+      "| Handle | Role | Mailbox | Status |\n" +
+      "|--------|------|---------|--------|\n" +
+      "| RECIPIENT | Recipient Role | mailbox_RECIPIENT.md | active |\n"
+    );
+    initMailbox(tempDir, "RECIPIENT");
+
+    const result = writeMail(
+      "TEST", "monprojet/archi", "RECIPIENT", "M", "Mismatch", "Body", undefined, "mailexport"
+    );
+    // The origin project wins; the foreign prefix is dropped so the sender
+    // stays single-qualified and passes SENDER_RE on read.
+    expect(result.effectiveSender).toBe("MAILEXPORT/ARCHI");
+
+    const messages = readMessagesFromPath(path.join(tempDir, "mailbox_RECIPIENT.md"));
+    expect(messages).toHaveLength(1);
+    expect(messages[0].sender).toBe("MAILEXPORT/ARCHI");
+  });
+
   it("should store sender as HANDLE in legacy mode without sender_project_handle", () => {
     fs.writeFileSync(
       rosterFile,

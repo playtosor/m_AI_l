@@ -1,7 +1,7 @@
 import { PRIORITY_MEDIUM, TRANSIENT_SENDER } from "../domain/constants";
 import { FileOperationError, MailboxNotFoundError, ProjectNotFoundError } from "../domain/errors";
 import type { RosterEntry, Lib as DomainLib, MailboxSnapshot } from "../domain/types";
-import { normalizeHandle, parseQualifiedHandle } from "../lib/handles";
+import { handlesEqual, normalizeHandle, parseQualifiedHandle } from "../lib/handles";
 
 // ---------------------------------------------------------------------------
 // Internal types (no dependency on library types)
@@ -188,11 +188,16 @@ function handleSend(lib: Lib, input: MailboxInput): MailboxResult {
   const qualifiedSender = trimmedSender ? parseQualifiedHandle(trimmedSender) : undefined;
   const bareSender = qualifiedSender?.handle ?? "";
   const senderProjectHandle = qualifiedSender?.project;
+  // A sender is expected to be local when it carries no origin or when its
+  // origin is this project. A cross-project sender is normally absent from
+  // the recipient roster while its outbox lives in its origin project, so
+  // only writeMail's outboxWriteFailed can state the outcome.
+  const senderIsLocal = !senderProjectHandle || handlesEqual(senderProjectHandle, project_handle);
 
   if (!trimmedSender) {
     warnings.push("sender absent, " + TRANSIENT_SENDER + " used");
-  } else if (!bareSender || !knownHandles.has(bareSender)) {
-    warnings.push("sender " + trimmedSender + " not registered in this project, message delivered without outbox");
+  } else if (!bareSender || (senderIsLocal && !knownHandles.has(bareSender))) {
+    warnings.push("sender " + trimmedSender + " not registered in this project");
   }
 
   try {

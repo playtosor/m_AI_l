@@ -196,7 +196,7 @@ describe("mailbox tool", () => {
 
       expect(result).toEqual({
         success: true,
-        output: "Sent to AGENT2 in TEST. Warning: sender UNKNOWN not registered in this project, message delivered without outbox.",
+        output: "Sent to AGENT2 in TEST. Warning: sender UNKNOWN not registered in this project.",
       });
       expect(lib.writeMail).toHaveBeenCalledWith("TEST", "UNKNOWN", "AGENT2", "M", "Hi", "From outside", undefined, undefined, ROSTER);
     });
@@ -315,10 +315,10 @@ describe("mailbox tool", () => {
       expect(lib.writeMail).toHaveBeenCalledWith("TEST", "TEST/AGENT1", "AGENT2", "M", "Hi", "Body", undefined, "TEST", ROSTER);
     });
 
-    it("9d. should warn when qualified sender's bare handle is not in this roster", () => {
+    it("9d. should accept cross-project qualified sender without warning when its bare handle is not in this roster", () => {
       const lib = createMockLib();
       lib.getRoster.mockReturnValue(ROSTER);
-      lib.writeMail.mockReturnValue("OTHER/UNKNOWN");
+      lib.writeMail.mockReturnValue({ outboxWriteFailed: false });
 
       const result = callWith(lib, {
         action: "send",
@@ -329,9 +329,11 @@ describe("mailbox tool", () => {
         body: "Cross-project",
       });
 
+      // The sender is not local, so this roster says nothing about its outbox:
+      // it lives in the origin project. Only writeMail can state the outcome.
       expect(result).toEqual({
         success: true,
-        output: "Sent to AGENT2 in TEST. Warning: sender OTHER/UNKNOWN not registered in this project, message delivered without outbox.",
+        output: "Sent to AGENT2 in TEST.",
       });
       expect(lib.writeMail).toHaveBeenCalledWith("TEST", "OTHER/UNKNOWN", "AGENT2", "M", "Hi", "Cross-project", undefined, "OTHER", ROSTER);
     });
@@ -359,6 +361,53 @@ describe("mailbox tool", () => {
         output: "Sent to AGENT2 in TEST.",
       });
       expect(lib.writeMail).toHaveBeenCalledWith("TEST", "OTHER/AGENT1", "AGENT2", "M", "Hi", "Cross-project", undefined, "OTHER", ROSTER);
+    });
+
+    it("9f. should warn when a same-project qualified sender's bare handle is not in this roster, whatever the prefix case", () => {
+      for (const sender of ["TEST/UNKNOWN", "test/UNKNOWN"]) {
+        const lib = createMockLib();
+        lib.getRoster.mockReturnValue(ROSTER);
+        lib.writeMail.mockReturnValue({ outboxWriteFailed: false });
+
+        const result = callWith(lib, {
+          action: "send",
+          project_handle: "TEST",
+          sender,
+          recipient: "AGENT2",
+          subject: "Hi",
+          body: "Local",
+        });
+
+        // The origin is this project, so the sender must be in its roster.
+        expect(result).toEqual({
+          success: true,
+          output: "Sent to AGENT2 in TEST. Warning: sender " + sender + " not registered in this project.",
+        });
+        // senderProjectHandle is the parsed prefix, normalized by parseQualifiedHandle.
+        expect(lib.writeMail).toHaveBeenCalledWith("TEST", sender, "AGENT2", "M", "Hi", "Local", undefined, "TEST", ROSTER);
+      }
+    });
+
+    it("9g. should report only the outbox warning when a cross-project qualified sender is not in this roster and the outbox write fails", () => {
+      const lib = createMockLib();
+      lib.getRoster.mockReturnValue(ROSTER);
+      lib.writeMail.mockReturnValue({ outboxWriteFailed: true });
+
+      const result = callWith(lib, {
+        action: "send",
+        project_handle: "TEST",
+        sender: "OTHER/UNKNOWN",
+        recipient: "AGENT2",
+        subject: "Hi",
+        body: "Cross-project",
+      });
+
+      expect(result).toEqual({
+        success: true,
+        output:
+          "Sent to AGENT2 in TEST. Warning: message delivered but sender outbox write failed; not recorded in outbox.",
+      });
+      expect(lib.writeMail).toHaveBeenCalledWith("TEST", "OTHER/UNKNOWN", "AGENT2", "M", "Hi", "Cross-project", undefined, "OTHER", ROSTER);
     });
   });
 

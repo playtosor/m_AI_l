@@ -1,4 +1,4 @@
-import { readMessages, readMessagesFromPath, writeMessage, initMailbox } from "../repositories/mailbox-repo";
+import { readMessages, readMessagesFromPath, readMailboxSnapshotFromPath, writeMessage, initMailbox } from "../repositories/mailbox-repo";
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -189,5 +189,19 @@ describe("WS4 double-read elimination", () => {
     // The test asserts the canonical sentinel is present (constant-aliased).
     expect(content).toContain("<!-- END -->");
     fs.rmSync(sentProbe, { recursive: true, force: true });
+  });
+
+  describe("readMessages — sender validation (N1)", () => {
+    it("surfaces a glued sender line as invalid_lines, not a phantom message", () => {
+      fs.writeFileSync(
+        localMailboxFile,
+        "— `*REVIEWER // 20261128-0003 // M // note\nAGENT1 // 20260325-1816 // H // Real Subject // Real Body\n<!-- END -->"
+      );
+      const snapshot = readMailboxSnapshotFromPath(localMailboxFile);
+      expect(snapshot.messages).toHaveLength(1);
+      expect(snapshot.messages[0].sender).toBe("AGENT1");
+      expect(snapshot.invalid_lines).toHaveLength(1);
+      expect(snapshot.invalid_lines[0]).toContain("REVIEWER");
+    });
   });
 });

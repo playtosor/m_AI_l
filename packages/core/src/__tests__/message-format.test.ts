@@ -286,13 +286,97 @@ describe("message-format (V3.0 BAC 2A — T1)", () => {
       expect(parsed!.message.subject).toBe("Subj");
     });
 
-    it("a body line with ' // ' no longer produces a phantom header", () => {
+    it("a body line with ' // ' no longer produces a phantom header (N1)", () => {
       // A raw body line carrying >= 3 ` // ` matches NO_PRIORITY_RE and, before
       // D3, spawned a permuted phantom message (sender=timestamp,
-      // timestamp=route). The escaped form must not match the header shape.
+      // timestamp=route). N1 sender validation now rejects it outright: its
+      // "sender" field (20261013-0004) is not a roster-like handle.
       const phantomLine = "20261013-0004 // COORDINATEUR/HUMAN -> COORDINATEUR/ARCHI // 3 // note";
-      expect(tryParseHeaderLine(phantomLine)).not.toBeNull(); // the bug
-      expect(tryParseHeaderLine(escapeDelimiters(phantomLine))).toBeNull(); // the fix
+      expect(tryParseHeaderLine(phantomLine)).toBeNull();
+      expect(tryParseHeaderLine(escapeDelimiters(phantomLine))).toBeNull();
+    });
+  });
+
+  describe("tryParseHeaderLine — sender validation (N1)", () => {
+    it("rejects a glued sender that is not a roster-like handle (phantom source)", () => {
+      // The AGENT1 shape: punctuation in the sender field makes it invalid.
+      const line = "— `*REVIEWER // 20261128-0003 // M // note";
+      expect(tryParseHeaderLine(line)).toBeNull();
+    });
+
+    it("accepts a lowercase sender (r580 regression)", () => {
+      const result = tryParseHeaderLine("archi // 20240115-1430 // M // Subj // Body");
+      expect(result).not.toBeNull();
+      expect(result!.message.sender).toBe("archi");
+      expect(result!.warning_count).toBe(0);
+    });
+
+    it("accepts a lowercase qualified project prefix (r580 regression)", () => {
+      const result = tryParseHeaderLine("monprojet/HANDLE // 20240115-1430 // M // Subj // Body");
+      expect(result).not.toBeNull();
+      expect(result!.message.sender).toBe("monprojet/HANDLE");
+    });
+
+    it("accepts a mixed-case qualified project prefix", () => {
+      const result = tryParseHeaderLine("Projet/Handle // 20240115-1430 // M // Subj // Body");
+      expect(result).not.toBeNull();
+      expect(result!.message.sender).toBe("Projet/Handle");
+    });
+
+    it("still rejects a glued garbage sender with punctuation (N1)", () => {
+      expect(
+        tryParseHeaderLine("monprojet/*REVIEWER // 20240115-1430 // M // Subj // Body")
+      ).toBeNull();
+    });
+
+    it("accepts a qualified PROJECT/HANDLE sender", () => {
+      const result = tryParseHeaderLine("ACME/OPS // 20240115-1430 // M // Subj // Body");
+      expect(result).not.toBeNull();
+      expect(result!.message.sender).toBe("ACME/OPS");
+    });
+
+    it("still accepts a malformed timestamp for a valid sender (D2 leniency)", () => {
+      const result = tryParseHeaderLine("ACME/OPS // not-a-timestamp // M // Subj // Body");
+      expect(result).not.toBeNull();
+      expect(result!.warning_count).toBe(1);
+    });
+  });
+
+  describe("escapeDelimiters / restoreDelimiters — native escape char (N2)", () => {
+    it("doubles a native escape char on escape", () => {
+      expect(escapeDelimiters("a‖b")).toBe("a‖‖b");
+    });
+
+    it("produces no raw delimiter in escaped output", () => {
+      expect(escapeDelimiters("a // b")).not.toContain(" // ");
+    });
+
+    it("round-trips text containing a native escape char", () => {
+      expect(restoreDelimiters(escapeDelimiters("a‖b"))).toBe("a‖b");
+    });
+
+    it("round-trips text containing both a native escape and a delimiter", () => {
+      expect(restoreDelimiters(escapeDelimiters("a // b‖c"))).toBe("a // b‖c");
+    });
+
+    it("round-trips the empty string", () => {
+      expect(restoreDelimiters(escapeDelimiters(""))).toBe("");
+    });
+  });
+
+  describe("formatMessage — native escape char in body (N2 round-trip)", () => {
+    it("round-trips a body containing a native escape char without corrupting fields", () => {
+      const message: Message = {
+        sender: "ARCHI",
+        timestamp: "20240115-1430",
+        priority: "M",
+        subject: "Subj",
+        body: "x‖y",
+      };
+      const parsed = tryParseHeaderLine(formatMessage(message));
+      expect(parsed).not.toBeNull();
+      expect(parsed!.message.body).toBe("x‖y");
+      expect(parsed!.message.subject).toBe("Subj");
     });
   });
 });

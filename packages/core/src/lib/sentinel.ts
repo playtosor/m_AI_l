@@ -51,10 +51,28 @@ export function insertBeforeSentinel(
     if (!fileContent.includes(SENTINEL)) {
       throw new FileOperationError(`Sentinel not found in file: ${filePath}`);
     }
-    const next = fileContent.replace(SENTINEL, `${contentToInsert}\n${SENTINEL}`);
+    // [SENTINEL-ESCAPE] D1: replacement by FUNCTION, so the caller text in the
+    // replacement is inserted literally. A string replacement would interpret
+    // the special dollar sequences it may contain (dollar+ampersand reinserts
+    // the matched sentinel, dollar+backtick / dollar+apostrophe reinsert the
+    // text around the match, two dollars collapse into one).
+    const next = fileContent.replace(SENTINEL, () => `${contentToInsert}\n${SENTINEL}`);
     writeFileAtomic(filePath, next);
   } catch (error) {
-    throw new FileOperationError(`Failed to insert content before sentinel in file: ${filePath}`);
+    // [SENTINEL-ESCAPE] D2: wrap without swallowing. The message prefix is
+    // kept (archive-safety.test.ts asserts it), and the underlying error is
+    // carried in the message, in `code` when it has one, and as `cause`, so
+    // the deliberate "Sentinel not found" error is no longer masked.
+    const inner = error instanceof Error ? error : new Error(String(error));
+    const wrapped = new FileOperationError(
+      `Failed to insert content before sentinel in file: ${filePath} (${inner.message})`
+    );
+    const code = (inner as { code?: unknown }).code;
+    if (typeof code === "string") {
+      (wrapped as FileOperationError & { code?: string }).code = code;
+    }
+    (wrapped as FileOperationError & { cause?: unknown }).cause = inner;
+    throw wrapped;
   }
 }
 

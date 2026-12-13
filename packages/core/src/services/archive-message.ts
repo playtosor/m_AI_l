@@ -5,7 +5,8 @@ import { MessageKey, Message, ArchiveMessageResult } from "../domain/types";
 import { withFileLock } from "../lib/lock";
 import { resolveEffectiveSender } from "../lib/sender-resolution";
 import { assertRecipientIsDeliverable, findRosterEntry, resolveMemberMailboxPath, resolveArchivePathFromMailboxPath, sanitizeMessageField } from "./mail-routing";
-import { removeMessageFromPath, archiveMessagesAtPaths } from "../repositories/mailbox-repo";
+import { readMessagesFromPath, removeMessageFromPath, archiveMessagesAtPaths } from "../repositories/mailbox-repo";
+import { handlesEqual } from "../lib/handles";
 import { formatMessage } from "../lib/message-format";
 import fs from "fs";
 import { insertBeforeSentinel, ensureSentinel } from "../lib/sentinel";
@@ -55,23 +56,30 @@ export function archiveMessage(
   };
 
   const archivedMessage = withFileLock(mailboxPath, "archive_message", () => {
-    // Remove message from mailbox
-    const removed = removeMessageFromPath(mailboxPath, key);
-    if (!removed) {
+    // Read before any write so a missing message never touches the archive.
+    // The key matcher lives in the repository, so mirror its semantics here.
+    const existing = readMessagesFromPath(mailboxPath).find(
+      message =>
+        handlesEqual(message.sender, key.sender) &&
+        message.timestamp === key.timestamp &&
+        message.subject === key.subject
+    );
+    if (!existing) {
       throw new MessageNotFoundError(
         `No active message found for sender=${sender}, timestamp=${timestamp}, subject=${subject}.`
       );
     }
 
-    // Append to archive
- if (!fs.existsSync(archivePath)) {
- writeFileAtomic(archivePath, "<!-- END -->\n");
- }
+    // Archive first: if the mailbox rewrite fails, the message is duplicated
+    // (repairable) instead of being lost from both files.
+    if (!fs.existsSync(archivePath)) {
+      writeFileAtomic(archivePath, "<!-- END -->\n");
+    }
     ensureSentinel(archivePath);
-    const formattedMessage = formatMessage(removed);
-    insertBeforeSentinel(archivePath, formattedMessage);
+    insertBeforeSentinel(archivePath, formatMessage(existing));
 
-    return removed;
+    removeMessageFromPath(mailboxPath, key);
+    return existing;
   });
 
   return {
