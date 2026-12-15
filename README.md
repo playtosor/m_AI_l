@@ -23,21 +23,15 @@ Writes are atomic and lightly locked, so several agents can work in parallel wit
 
 ## Installation
 
-Requirements: Node.js >= 18, pnpm >= 9.
+Three ways in, depending on your harness:
 
-```bash
-pnpm install
-pnpm -r build     # compiles packages/core and packages/mcp
-pnpm -r test      # 478 tests
-```
-
-Consumers:
-
-- As an npm package: `@m_ai_l/core` (library) and `@m_ai_l/mcp` (bundled server
-  bin `m-ai-l-mcp` + activity feed CLI bin `m-ai-l-activity-feed`).
-- As a Claude Code / ZCode plugin: `m-ai-l-mailbox` (see `plugin/`), distributed
+- **npm — any MCP client (recommended)**: `@m_ai_l/mcp` (bundled server bin
+  `m-ai-l-mcp` + activity feed CLI bin `m-ai-l-activity-feed`) and
+  `@m_ai_l/core` (library). Requires Node.js >= 18 — see
+  [From npm](#from-npm-consumers) below.
+- **Claude Code / ZCode plugin**: `m-ai-l-mailbox` (see `plugin/`), distributed
   via the GitHub marketplace (`.claude-plugin/marketplace.json` at repo root).
-- As an OpenCode plugin: `tools/mailbox.ts` loads `@m_ai_l/core` via
+- **OpenCode plugin**: `tools/mailbox.ts` loads `@m_ai_l/core` via
   `MAILBOX_LIBRARY_PATH` (defaults to `packages/core/dist/index.js`).
 
 ## Quickstart
@@ -63,6 +57,14 @@ Use the `-p <package> <bin>` form — the package ships two bins, so bare
 for guided setup, or call `get_projects` / `init_mail` / `write_mail` directly.
 
 ### From source (contributors)
+
+Requirements: Node.js >= 18, pnpm >= 9.
+
+```bash
+pnpm install
+pnpm -r build     # compiles packages/core and packages/mcp
+pnpm -r test      # 478 tests
+```
 
 Configure the project registry path, then point an MCP client at the server:
 
@@ -105,6 +107,28 @@ mid-session (e.g. by ARO) is picked up without a restart. A present-but-corrupt
 home config raises `ConfigCorruptionError` — never silently ignored. The
 activity feed CLI resolves `COMMON_PATH` with the same chain (exit 1 + stderr
 on missing or corrupt config).
+
+## Troubleshooting
+
+**"COMMON_PATH is not configured"** — neither the `COMMON_PATH` environment
+variable nor a usable `~/.m_ai_l/config.json` was found. Set `COMMON_PATH` in
+your MCP client's `env` block (see Quickstart), or write the home config once:
+`{ "commonPath": "C:\\path\\to\\common" }`. No restart needed — resolution is
+lazy, so a config written mid-session is picked up on the next call.
+
+**`ConfigCorruptionError` right after creating `config.json` (Windows)** —
+almost always an encoding problem, not a JSON problem. Windows PowerShell 5.1
+writes UTF-16 by default (`>` redirection, `Out-File`) and adds a UTF-8 BOM
+with `Set-Content -Encoding UTF8`; the config reader does not strip BOMs, so
+both break `JSON.parse`. Write the file as UTF-8 **without BOM**:
+
+```powershell
+# PowerShell 5.1-safe
+$json = '{ "commonPath": "C:\\path\\to\\common" }'
+[System.IO.File]::WriteAllText("$HOME\.m_ai_l\config.json", $json, [System.Text.UTF8Encoding]::new($false))
+```
+
+PowerShell 7+: `Set-Content -Encoding utf8NoBOM` works too.
 
 ## Concepts
 

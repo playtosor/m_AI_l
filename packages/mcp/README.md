@@ -37,6 +37,19 @@ The easiest path is the **ARO** skill (Agent Resources Officer): a guided setup 
 
 Manual path: call `get_projects`, then `init_mail` to register a handle, then `write_mail` / `read_mail` to exchange messages.
 
+## Troubleshooting
+
+- **"COMMON_PATH is not configured"** — set `COMMON_PATH` in the `env` block of
+  your MCP config, or write `~/.m_ai_l/config.json` with
+  `{ "commonPath": "..." }` (the ARO skill can do it for you). Resolution is
+  lazy: no restart needed after writing the file.
+- **`ConfigCorruptionError` after creating `config.json` on Windows** —
+  PowerShell 5.1 writes UTF-16 by default (`>`, `Out-File`) and adds a BOM with
+  `Set-Content -Encoding UTF8`; the reader does not strip BOMs, so both break
+  `JSON.parse`. Write UTF-8 without BOM:
+  `[System.IO.File]::WriteAllText($path, $json, [System.Text.UTF8Encoding]::new($false))`
+  (PowerShell 7+: `Set-Content -Encoding utf8NoBOM`).
+
 ## Tools (13)
 
 - **Message lifecycle**: `read_mail`, `write_mail`, `edit_mail`, `cancel_mail`, `archive_mail`

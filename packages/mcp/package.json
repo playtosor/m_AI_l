@@ -2,6 +2,7 @@
   "name": "@m_ai_l/mcp",
   "version": "1.0.1",
   "description": "m_AI_l MCP server + tools",
+  "mcpName": "io.github.playtosor/m-ai-l",
   "main": "dist/server.bundle.js",
   "types": "dist/server.d.ts",
   "files": [

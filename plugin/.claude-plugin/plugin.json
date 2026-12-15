@@ -8,7 +8,7 @@
     "repository":  {
                        "type":  "git",
                        "url":  "https://github.com/playtosor/m_AI_l.git",
-                       "directory":  "Vibe/mcp_server/plugin"
+                       "directory":  "plugin"
                    },
     "mcpServers":  {
                        "m-ai-l":  {

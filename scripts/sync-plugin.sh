@@ -12,7 +12,7 @@
 #
 # After running it, commit + push the repo; the GitHub marketplace
 # (.claude-plugin/marketplace.json at repo root) picks the plugin from
-# Vibe/mcp_server/plugin. The admin console is intentionally NOT part of
+# ./plugin. The admin console is intentionally NOT part of
 # the plugin: it stays a local-only tool declared in the owner's config.
 
 set -euo pipefail

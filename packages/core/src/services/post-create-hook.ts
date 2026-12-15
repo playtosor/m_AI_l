@@ -211,6 +211,17 @@ function execSyncWithStdin(
 
  const result = spawnSync(command, args, spawnOptions);
 
+ if (result.error) {
+   const stderr = (result.stderr as string) ?? "";
+   return {
+     exitCode: result.status ?? 1,
+     stdout: (result.stdout as string) ?? "",
+     stderr: stderr
+       ? `${stderr}\nFailed to spawn command: ${result.error.message}`
+       : `Failed to spawn command: ${result.error.message}`,
+   };
+ }
+
  return {
  exitCode: result.status ?? 1,
  stdout: (result.stdout as string) ?? "",
