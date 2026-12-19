@@ -50,10 +50,10 @@ Manual path: call `get_projects`, then `init_mail` to register a handle, then `w
   `[System.IO.File]::WriteAllText($path, $json, [System.Text.UTF8Encoding]::new($false))`
   (PowerShell 7+: `Set-Content -Encoding utf8NoBOM`).
 
-## Tools (13)
+## Tools (15)
 
 - **Message lifecycle**: `read_mail`, `write_mail`, `edit_mail`, `cancel_mail`, `archive_mail`
-- **Setup & routing**: `get_projects`, `get_roster`, `get_member_context`, `resolve_handle_candidates`, `init_mail`, `handover_self`, `read_recent_archive`, `get_outbox`
+- **Setup & routing**: `get_projects`, `get_roster`, `get_member_context`, `resolve_handle_candidates`, `init_mail`, `handover_self`, `read_recent_archive`, `get_outbox`, `bootstrap_common`, `create_project`
 
 Messages are plain Markdown (`HANDLE // YYYYMMDD-HHMM // PRIORITY // SUBJECT // body`), writes are atomic with light locking, reads archive by default. Full contracts: see the [repository README](https://github.com/playtosor/m_AI_l).
 

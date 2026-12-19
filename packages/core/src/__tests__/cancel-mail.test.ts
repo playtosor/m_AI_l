@@ -1,8 +1,8 @@
 import { cancelMail } from "../services/cancel-mail";
-import { getProject } from "../repositories/projects-repo";
+import { getProject, getProjects } from "../repositories/projects-repo";
 import { getRoster } from "../repositories/roster-repo";
 import { removeMessageFromPath } from "../repositories/mailbox-repo";
-import { MessageNotFoundError, RosterEntryNotFoundError, RosterEntryInactiveError } from "../domain/errors";
+import { MessageNotFoundError, RosterEntryNotFoundError, RosterEntryInactiveError, FileOperationError } from "../domain/errors";
 
 jest.mock("../repositories/projects-repo");
 jest.mock("../repositories/roster-repo");
@@ -21,6 +21,9 @@ describe("cancelMail", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (getProject as jest.Mock).mockReturnValue(mockProject);
+    (getProjects as jest.Mock).mockReturnValue([
+      { name: "TEST", path: "/test/project", roster: "/test/project/roster.md", status: "active" },
+    ]);
     (getRoster as jest.Mock).mockReturnValue(mockRster);
   });
 
@@ -69,11 +72,17 @@ describe("cancelMail", () => {
     it("utilise mailbox_override si fourni", () => {
       const mockMessage = { sender: "S", timestamp: "t", priority: "M" as const, subject: "s", body: "b" };
       (removeMessageFromPath as jest.Mock).mockReturnValue(mockMessage);
-      cancelMail("TEST", "SENDER", "AGENT1", "20250113-1200", "Subject", "/custom/mailbox.md");
+      cancelMail("TEST", "SENDER", "AGENT1", "20250113-1200", "Subject", "/test/project/mailbox_override.md");
       expect(removeMessageFromPath).toHaveBeenCalledWith(
-        "/custom/mailbox.md",
+        "/test/project/mailbox_override.md",
         expect.any(Object)
       );
+    });
+
+    it("rejects mailbox_override outside every authorized project", () => {
+      expect(() =>
+        cancelMail("TEST", "SENDER", "AGENT1", "20250113-1200", "Subject", "/outside/mailbox.md")
+      ).toThrow(FileOperationError);
     });
   });
 

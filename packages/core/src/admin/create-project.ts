@@ -2,9 +2,9 @@ import fs from "fs";
 import path from "path";
 import { PROJECTS_FILE, ROSTER_HEADER } from "../domain/constants";
 import { writeFileAtomic } from "../lib/fs-atomic";
-import { parseMarkdownTableRow } from "../lib/markdown";
+import { parseMarkdownTableRow, escapeMarkdownCell } from "../lib/markdown";
 import { ensureHumanInRoster } from "../lib/roster-utils";
-import { handlesEqual } from "../lib/handles";
+import { handlesEqual, assertValidHandleSyntax } from "../lib/handles";
 import { CreateProjectInput, CreateProjectResult } from "./types";
 import { resolveCommonRoot, validateProjectsConfig } from "./util";
 
@@ -33,6 +33,26 @@ export function createMessagingProject(
     return result;
   }
 
+  try {
+    assertValidHandleSyntax(input.project_handle);
+  } catch (error) {
+    result.errors.push((error as Error).message);
+    result.status = "error";
+    return result;
+  }
+
+  if (/[\r\n|]/.test(input.project_path)) {
+    result.errors.push(`project_path must not contain '|' or line breaks: ${input.project_path}`);
+    result.status = "error";
+    return result;
+  }
+
+  if (/[\r\n|]/.test(projectStatus)) {
+    result.errors.push(`status must not contain '|' or line breaks: ${projectStatus}`);
+    result.status = "error";
+    return result;
+  }
+
   // Validate project_path is absolute
   if (!path.isAbsolute(input.project_path)) {
     result.errors.push(`project_path must be absolute: ${input.project_path}`);
@@ -42,7 +62,7 @@ export function createMessagingProject(
 
   // Cannot create COMMON via this script
   if (handlesEqual(input.project_handle, "COMMON")) {
-    result.errors.push("COMMON cannot be created via this script. Use admin_bootstrap_common_messaging instead.");
+    result.errors.push("COMMON cannot be created via this script. Use bootstrap_common instead.");
     result.status = "error";
     return result;
   }
@@ -66,7 +86,7 @@ export function createMessagingProject(
 
   // Check projects_config.md exists
   if (!fs.existsSync(projectsPath)) {
-    result.errors.push(`projects_config.md not found at ${projectsPath}. Run admin_bootstrap_common_messaging first.`);
+    result.errors.push(`projects_config.md not found at ${projectsPath}. Run bootstrap_common first.`);
     result.status = "error";
     return result;
   }
@@ -121,7 +141,7 @@ export function createMessagingProject(
   // Add project to projects_config.md if not exists
   if (projectCheck === "not_found") {
     if (!dryRun) {
-      const entry = `| ${input.project_handle} | ${input.project_path} | ${rosterPath} | - | ${projectStatus} |\n`;
+      const entry = `| ${escapeMarkdownCell(input.project_handle)} | ${escapeMarkdownCell(input.project_path)} | ${escapeMarkdownCell(rosterPath)} | - | ${escapeMarkdownCell(projectStatus)} |\n`;
       writeFileAtomic(projectsPath, projectsContent + entry);
     }
     result.updated.push(PROJECTS_FILE);

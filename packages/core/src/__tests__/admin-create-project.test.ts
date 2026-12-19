@@ -1,7 +1,8 @@
 import fs from "fs";
 import path from "path";
 import { createMessagingProject } from "../admin/create-project";
-import { bootstrapCommonMessaging } from "../admin/bootstrap-common";
+import { bootstrapCommonMessaging } from "../admin/bootstrap-common";
+import { getProjects } from "../repositories/projects-repo";
 
 let tempCounter = 0;
 function createTempDir(): string {
@@ -52,9 +53,12 @@ describe("admin_create_messaging_project", () => {
       path.join(tempCommon, "projects_config.md"),
       "utf-8"
     );
-    expect(projectsContent).toContain("TESTPROJECT");
-
-    // Verify roster exists
+    expect(projectsContent).toContain("TESTPROJECT");
+    expect(getProjects()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "TESTPROJECT", path: tempProject })])
+    );
+
+    // Verify roster exists
     expect(fs.existsSync(path.join(tempProject, "roster.md"))).toBe(true);
   });
 
@@ -121,11 +125,25 @@ describe("admin_create_messaging_project", () => {
       project_path: tempProject,
     });
 
-    expect(result.status).toBe("error");
-    expect(result.errors[0]).toContain("admin_bootstrap_common_messaging");
-  });
-
-  test("project_path must be absolute", () => {
+    expect(result.status).toBe("error");
+    expect(result.errors[0]).toContain("Use bootstrap_common instead");
+    expect(result.errors[0]).not.toContain("admin_bootstrap_common_messaging");
+  });
+
+  test("missing projects_config.md hint names the current bootstrap tool", () => {
+    fs.unlinkSync(path.join(tempCommon, "projects_config.md"));
+
+    const result = createMessagingProject({
+      project_handle: "TESTPROJECT",
+      project_path: tempProject,
+    });
+
+    expect(result.status).toBe("error");
+    expect(result.errors[0]).toContain("Run bootstrap_common first");
+    expect(result.errors[0]).not.toContain("admin_bootstrap_common_messaging");
+  });
+
+  test("project_path must be absolute", () => {
     const result = createMessagingProject({
       project_handle: "TESTPROJECT",
       project_path: "relative/path",
@@ -165,6 +183,41 @@ describe("admin_create_messaging_project", () => {
     expect(result.errors[0]).toContain("V1 does not repair");
   });
 
+  test("rejects pipes and line breaks in project_handle", () => {
+    const result = createMessagingProject({
+      project_handle: "EVIL|HANDLE\nINJECTED",
+      project_path: tempProject,
+      status: "active",
+    });
+
+    expect(result.status).toBe("error");
+    expect(result.errors[0]).toContain("Invalid handle syntax");
+    const projectsContent = fs.readFileSync(
+      path.join(tempCommon, "projects_config.md"),
+      "utf-8"
+    );
+    expect(projectsContent).not.toContain("EVIL");
+    expect(projectsContent.split("\n").filter(l => l.includes("INJECTED"))).toHaveLength(0);
+  });
+
+  test("rejects pipes and line breaks in project_path and status", () => {
+    const pathResult = createMessagingProject({
+      project_handle: "TESTPROJECT",
+      project_path: `${tempProject}|evil`,
+      status: "active",
+    });
+    expect(pathResult.status).toBe("error");
+    expect(pathResult.errors[0]).toContain("project_path must not contain");
+
+    const statusResult = createMessagingProject({
+      project_handle: "TESTPROJECT2",
+      project_path: tempProject,
+      status: "active|BAD\nMORE",
+    });
+    expect(statusResult.status).toBe("error");
+    expect(statusResult.errors[0]).toContain("status must not contain");
+  });
+
   test("Dry run - no files modified", () => {
     const result = createMessagingProject({
       project_handle: "TESTPROJECT",

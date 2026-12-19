@@ -1,4 +1,4 @@
-import { resolveOutboxPathFromMailboxPath, validateAbsoluteMailboxPath, resolveMailboxPathFromValue } from "../services/mail-routing";
+import { resolveOutboxPathFromMailboxPath, validateAbsoluteMailboxPath, resolveMailboxPathFromValue, resolveMemberMailboxPath } from "../services/mail-routing";
 import { FileOperationError } from "../domain/errors";
 import { getProjects } from "../repositories/projects-repo";
 import { resolveCommonRoot } from "../domain/constants";
@@ -153,6 +153,45 @@ describe("resolveMailboxPathFromValue (WS3 #10)", () => {
     const absolutePath = path.join(commonRoot, "mailbox.md");
     const result = resolveMailboxPathFromValue(projectPath, "TEST", absolutePath);
     expect(result).toBe(absolutePath);
+  });
+});
+
+describe("resolveMemberMailboxPath mailboxOverride (R4)", () => {
+  const projectsFile = path.join(__dirname, "test_projects_config.md");
+
+  beforeEach(() => {
+    fs.writeFileSync(
+      projectsFile,
+      "| Project | Path | Status |\n|---------|------|--------|\n" +
+      "| DEMO | C:\\dev\\demo | active |\n"
+    );
+  });
+
+  afterEach(() => {
+    if (fs.existsSync(projectsFile)) {
+      fs.unlinkSync(projectsFile);
+    }
+  });
+
+  it("rejects an override outside COMMON_ROOT and every active project", () => {
+    const outside = path.join(os.tmpdir(), "outside-mailbox.md");
+    expect(() =>
+      resolveMemberMailboxPath(path.join(commonRootDir, "project"), [], "AGENT1", outside)
+    ).toThrow(/must be under COMMON_ROOT or an active project/);
+  });
+
+  it("accepts an override under COMMON_ROOT", () => {
+    const inside = path.join(commonRootDir, "mailbox_AGENT1.md");
+    expect(
+      resolveMemberMailboxPath(path.join(commonRootDir, "project"), [], "AGENT1", inside)
+    ).toBe(inside);
+  });
+
+  it("accepts an override under a mocked active project", () => {
+    const projectPath = "C:\\dev\\demo";
+    const roster = [{ handle: "AGENT1", role: "Agent", mailbox: "mailbox_AGENT1.md", status: "active" as const }];
+    const insideProject = path.join(projectPath, "mailbox_AGENT1.md");
+    expect(resolveMemberMailboxPath(projectPath, roster, "AGENT1", insideProject)).toBe(insideProject);
   });
 });
 

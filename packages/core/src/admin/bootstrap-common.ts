@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { PROJECTS_FILE, PROJECTS_ARCHIVE_FILE, ROSTER_HEADER } from "../domain/constants";
 import { writeFileAtomic } from "../lib/fs-atomic";
-import { parseMarkdownTableRow } from "../lib/markdown";
+import { parseMarkdownTableRow, escapeMarkdownCell } from "../lib/markdown";
 import { handlesEqual } from "../lib/handles";
 import { ensureHumanInRoster } from "../lib/roster-utils";
 import { getProjects } from "../repositories/projects-repo";
@@ -151,7 +151,7 @@ function ensureCommonEntryInProjects(
   // Add COMMON entry
   if (!dryRun) {
     const rosterPath = path.join(commonRoot, "roster.md");
-    const commonEntry = `| COMMON | ${commonRoot} | ${rosterPath} | - | active |\n`;
+    const commonEntry = `| COMMON | ${escapeMarkdownCell(commonRoot)} | ${escapeMarkdownCell(rosterPath)} | - | active |\n`;
     writeFileAtomic(projectsPath, content + commonEntry);
   }
   return "created";

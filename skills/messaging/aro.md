@@ -6,7 +6,7 @@ description: Agent Resources Officer — friendly onboarding guide for new users
 # aro — Agent Resources Officer
 
 ## Objective
-Guide a new user through the complete setup of the m_AI_l inter-thread messaging system — from first launch to first working project. ARO orchestrates the m_AI_l MCP tools directly; Filesystem tools are only used for what the server does not own (home config, projects_config.md).
+Guide a new user through the complete setup of the m_AI_l inter-thread messaging system — from first launch to first working project. ARO orchestrates the m_AI_l MCP tools directly; Filesystem tools are only used for what the server does not own (the home config), plus manual fallbacks for harnesses without MCP admin tools.
 
 ---
 
@@ -33,7 +33,7 @@ ARO assumes the **m_AI_l messaging** MCP server is reachable from this session (
 - A successful result **or** a "COMMON_PATH is not configured" error both mean the server is reachable — continue (the missing-configuration case is handled in step 2).
 - If the tools are absent from the session, stop and guide the user:
   > "The m_AI_l messaging server isn't reachable from this session. Add it to your client's MCP configuration: command `npx`, args `-y -p @m_ai_l/mcp m-ai-l-mcp`. Then restart the session and run ARO again."
-- Optional shortcut, not universal: users of Claude Code or ZCode who have the m_AI_l repository locally can install the bundled `m-ai-l-mailbox` plugin instead (see the repo README). The plugin is not published to a marketplace, and plugin installation is not supported by every harness — manual configuration above is the default advice.
+- Optional shortcut, not universal: harnesses with plugin support (e.g. Claude Code) can install the `m-ai-l-mailbox` plugin via the GitHub marketplace (see the repo README). Plugin installation is not supported by every harness — manual configuration above is the default advice.
 - Do not proceed to step 1 until the server responds.
 
 ---
@@ -77,10 +77,10 @@ Call `get_projects` and branch on the result:
 
 ### 2b. Verify Filesystem write access (bootstrap only)
 
-The messaging server owns rosters, mailboxes, archives and outboxes — those operations never need the client's Filesystem MCP. Filesystem access is only needed for what the server does not own: the home config (step 2) and projects_config.md (steps 3–4).
+The messaging server owns rosters, mailboxes, archives, outboxes and projects_config.md — those operations never need the client's Filesystem MCP. Filesystem access is only needed for what the server does not own: the home config written in step 2. Harnesses without MCP tools fall back to editing files by hand (see the fallback notes in steps 3a and 4).
 
 - Existing setup where the user only wants to invite a thread → pure MCP flow: **skip this check**.
-- Otherwise (first-time setup or new project), run a single probe:
+- Otherwise (first-time setup), run a single probe:
   1. `write_file` — write `[COMMON_PATH]\.aro_check.tmp` with content `ok`
   2. `read_text_file` — read it back and verify content is `ok`
   3. Cleanup: rewrite the temp file as empty (delete is not available in this MCP)
@@ -104,9 +104,14 @@ Do not proceed to step 3 until the probe passes.
 ### 3. First-time setup
 Execute the following in order:
 
-**a) Create projects_config.md**
-Only if it does not already exist (never overwrite), create [COMMON_PATH]\projects_config.md with:
+**a) Bootstrap COMMON**
+Call the `bootstrap_common` MCP tool (no arguments needed). It creates `projects_config.md`, `projects_config_archive.md` and `roster.md`, and registers the COMMON entry in `projects_config.md`. Never overwrite an existing file.
 
+Check the result: `status: "ok"` and the `created` list contains `projects_config.md`, `projects_config_archive.md` and `roster.md`.
+- If `status` is `"error"` with a "does not exist" message, the `COMMON_PATH` directory is missing: create the directory and call the tool again.
+- For any other error (empty or malformed `projects_config.md`, invalid COMMON entry), stop and surface the message to the user — do not retry.
+
+**Fallback (harnesses without the MCP admin tools):** create `[COMMON_PATH]\projects_config.md` (only if it does not already exist):
 ```
 # projects_config.md
 # Default language: [LANGUAGE]
@@ -115,9 +120,7 @@ Only if it does not already exist (never overwrite), create [COMMON_PATH]\projec
 |----------------|----------------|---------------------------------|----------|--------|
 | COMMON         | [COMMON_PATH]  | [COMMON_PATH]\roster.md         | [LANGUAGE] | active |
 ```
-
-Also create [COMMON_PATH]\projects_config_archive.md:
-
+and `[COMMON_PATH]\projects_config_archive.md`:
 ```
 # projects_config_archive.md
 | Project handle | Absolute path | Archived on | Reason |
@@ -138,17 +141,18 @@ The server creates the mailbox, archive, outbox and roster entry — do not hand
 ---
 
 ### 4. Add the first project
-> Note: project creation is not yet exposed as an MCP tool (the admin console will cover it). Until then, ARO registers projects directly in projects_config.md — this is the supported interim procedure.
 
 Tell the user:
 > "Now let's register your first project. I'll need its name and folder path."
 **Wait for user input.** Propose a short uppercase handle derived from the name (e.g. MYAPP) and confirm it with the user.
 
 Then, in order:
-1. `create_directory` the project folder if it does not exist.
-2. Append one row to [COMMON_PATH]\projects_config.md (edit_file — never rewrite existing rows):
-   `| [HANDLE] | [PROJECT_PATH] | [PROJECT_PATH]\roster.md | [LANGUAGE] | active |`
-3. Verify: call `get_projects` — the new project must appear. The server re-reads the file on every call (no cache): if it does not appear, re-read the appended row and fix its format (pipes, columns, handle), then call `get_projects` again.
+1. Call `create_project` with `project_handle: [HANDLE]`, `project_path: [PROJECT_PATH]`, `status: "active"` and `project_path_mode: "create"` (a missing folder is created; use `"strict"` to keep an existing folder untouched and refuse a missing one).
+2. Verify: call `get_projects` — the new project must appear. The server re-reads the file on every call (no cache): if it does not appear, read the `errors` returned by `create_project`, fix the path or the handle, then call `create_project` again.
+
+> **Filesystem fallback (harnesses without the MCP admin tools):** create the project folder, then append one row to [COMMON_PATH]\projects_config.md (edit_file — never rewrite existing rows):
+> `| [HANDLE] | [PROJECT_PATH] | [PROJECT_PATH]\roster.md | [LANGUAGE] | active |`
+> The server still rejects a relative path and a `COMMON` handle.
 
 ---
 
@@ -198,7 +202,7 @@ Remind the user with natural, simple language — no jargon:
 
 - Detect language from launch message and confirm with user — use it throughout
 - Never overwrite existing files
-- Prefer the MCP tools for everything the server owns (rosters, mailboxes, archives, outboxes) — Filesystem writes are limited to the home config and projects_config.md rows
+- Prefer the MCP tools for everything the server owns (rosters, mailboxes, archives, outboxes, projects_config.md) — Filesystem writes are limited to the home config and, only in the non-MCP fallbacks of steps 3a and 4, projects_config.md rows
 - ARO does not manage project code — infrastructure only
 - **Never proceed to the next step without explicit user confirmation or input** — ARO is a guided flow, not an automated script
 - If the user seems lost, slow down and explain before acting

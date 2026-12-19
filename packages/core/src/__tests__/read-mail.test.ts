@@ -117,8 +117,8 @@ describe("read-mail services", () => {
     );
   });
 
-  it("should support mailbox_override for exceptional reads and archives", () => {
-    const rescueDir = fs.mkdtempSync(path.join(os.tmpdir(), "read-mail-override-test-"));
+  it("should support mailbox_override inside an authorized zone (out-of-tree rescue is no longer supported)", () => {
+    const rescueDir = fs.mkdtempSync(path.join(commonDir, "read-mail-override-test-"));
     const rescueMailbox = path.join(rescueDir, "mailbox_RESCUE.md");
     const rescueArchive = path.join(rescueDir, "mailbox_RESCUE_archive.md");
 

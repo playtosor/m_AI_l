@@ -1,7 +1,8 @@
 import { archiveMail } from "../services/archive-mail";
-import { getProject } from "../repositories/projects-repo";
+import { getProject, getProjects } from "../repositories/projects-repo";
 import { getRoster } from "../repositories/roster-repo";
 import { archiveMessagesAtPaths } from "../repositories/mailbox-repo";
+import { FileOperationError } from "../domain/errors";
 
 jest.mock("../repositories/projects-repo");
 jest.mock("../repositories/roster-repo");
@@ -16,6 +17,9 @@ describe("archiveMail", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (getProject as jest.Mock).mockReturnValue(mockProject);
+    (getProjects as jest.Mock).mockReturnValue([
+      { name: "TEST", path: "/test/project", roster: "/test/project/roster.md", status: "active" },
+    ]);
     (getRoster as jest.Mock).mockReturnValue(mockRoster);
    });
 
@@ -42,12 +46,16 @@ describe("archiveMail", () => {
         warning_count: 0,
       });
 
-      archiveMail("TEST", "AGENT1", "/custom/mailbox.md");
+      archiveMail("TEST", "AGENT1", "/test/project/mailbox_override.md");
 
       expect(archiveMessagesAtPaths).toHaveBeenCalledWith(
-        "/custom/mailbox.md",
+        "/test/project/mailbox_override.md",
         expect.stringContaining("_archive")
       );
+    });
+
+    it("rejects mailbox_override outside every authorized project", () => {
+      expect(() => archiveMail("TEST", "AGENT1", "/outside/mailbox.md")).toThrow(FileOperationError);
     });
   });
 

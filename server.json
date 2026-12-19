@@ -1,0 +1,50 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.playtosor/m-ai-l",
+  "title": "m_AI_l",
+  "description": "Async file-based messaging between AI coding agents: mailboxes, roster, priorities, archive.",
+  "repository": {
+    "url": "https://github.com/playtosor/m_AI_l",
+    "source": "github",
+    "id": "1178318564",
+    "subfolder": "packages/mcp"
+  },
+  "version": "1.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@m_ai_l/mcp",
+      "version": "1.1.0",
+      "runtimeHint": "npx",
+      "runtimeArguments": [
+        {
+          "type": "positional",
+          "value": "-y"
+        },
+        {
+          "type": "positional",
+          "value": "-p"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "m-ai-l-mcp"
+        }
+      ],
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "COMMON_PATH",
+          "description": "Absolute path to the m_AI_l COMMON directory. Optional: falls back to ~/.m_ai_l/config.json.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

@@ -12,6 +12,15 @@ export function parseMarkdownTableRow(line: string): string[] {
 }
 
 /**
+ * Defense-in-depth for markdown table cells written to projects_config.md.
+ * The reader above has no unescape, so writers must ALSO reject '|' and line
+ * breaks at their input boundary -- escaping alone would not harden the row.
+ */
+export function escapeMarkdownCell(value: string): string {
+  return value.replace(/\|/g, "\\|").replace(/[\r\n]+/g, "\\n");
+}
+
+/**
  * Detect a markdown table separator row (e.g. `|------|------|`).
  * Returns true if the line contains only pipes, whitespace, colons, and hyphens.
  */

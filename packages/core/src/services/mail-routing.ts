@@ -12,6 +12,10 @@ export function sanitizeMessageField(value: string): string {
 
 /**
  * Valide qu'un chemin absolu est sous COMMON_ROOT ou un projet actif.
+ * A relative input is resolved against the current working directory before
+ * the check, so it is rejected unless it lands strictly under an allowed root.
+ * A path equal to COMMON_ROOT or to a project root is not accepted (the check
+ * requires a path.sep after the root).
  * @throws FileOperationError si le chemin n'est pas autorisé
  */
 export function validateAbsoluteMailboxPath(mailboxPath: string): void {
@@ -103,6 +107,11 @@ export function handleExists(roster: RosterEntry[], handle: string): boolean {
   return findRosterEntry(roster, handle) !== undefined;
 }
 
+/**
+ * An optional mailboxOverride is validated with validateAbsoluteMailboxPath
+ * before use: it must resolve under COMMON_ROOT or an active project. Relative
+ * overrides resolve against cwd and root-equal paths are rejected.
+ */
 export function resolveMemberMailboxPath(
   projectPath: string,
   roster: RosterEntry[],
@@ -110,6 +119,7 @@ export function resolveMemberMailboxPath(
   mailboxOverride?: string
 ): string {
   if (mailboxOverride) {
+    validateAbsoluteMailboxPath(mailboxOverride);
     return mailboxOverride;
   }
 

@@ -12,6 +12,10 @@ const MAX_SUBJECT_LEN = 512;
 const MAX_BODY_LEN = 64 * 1024;
 const SubjectSchema = z.string().min(1).max(MAX_SUBJECT_LEN);
 const BodySchema = z.string().min(1).max(MAX_BODY_LEN);
+const DryRunSchema = z
+  .boolean()
+  .optional()
+  .describe("Report what would be created or updated without writing any file.");
 
 // V2.5 SIMPLIFY WS3 finding #11: MCP tool gate. Reject any handle input
 // (project_handle, handle, target_handle, sender, recipient, etc.) that
@@ -35,6 +39,7 @@ import {
   readMail, writeMail, cancelMail, editMail, archiveMail, initMail,
   getProjects, getRoster, getOutbox, getMemberContext, handoverSelf,
   resolveHandleCandidates, readRecentArchive,
+  bootstrapCommonMessaging, createMessagingProject,
 } from "@m_ai_l/core";
 
 function toJsonContent(payload: unknown) {
@@ -379,6 +384,69 @@ server.registerTool(
 );
 
 server.registerTool(
+  "bootstrap_common",
+  {
+    description: "Bootstrap the COMMON folder: create projects_config.md, projects_config_archive.md and roster.md, register the COMMON entry, and ensure a HUMAN entry in every listed project's roster. Requires an existing COMMON_PATH directory.",
+    inputSchema: {
+      ensure_common_entry: z
+        .boolean()
+        .optional()
+        .describe("Register the COMMON entry in projects_config.md. Defaults to true."),
+      dry_run: DryRunSchema,
+    },
+  },
+  async ({ ensure_common_entry, dry_run }) => {
+    try {
+      const result = bootstrapCommonMessaging({ ensure_common_entry, dry_run });
+      return toJsonContent(result);
+    } catch (error) {
+      throw toErrorMessage(error);
+    }
+  }
+);
+
+server.registerTool(
+  "create_project",
+  {
+    description: "Register a new project in projects_config.md and create its roster.md. project_path must be absolute; COMMON itself cannot be created here.",
+    inputSchema: {
+      project_handle: HandleSyntaxSchema.describe("Project handle, for example MYAPP."),
+      project_path: z
+        .string()
+        .min(1)
+        .refine((v) => !v.includes(".."), "project_path must not contain '..'")
+        .refine((v) => !/[\u0000-\u001F\u007F|]/.test(v), "project_path must not contain '|' or control characters")
+        .describe("Absolute path to the project directory."),
+      status: z
+        .string()
+        .min(1)
+        .refine((v) => !/[\u0000-\u001F\u007F|]/.test(v), "status must not contain '|' or control characters")
+        .optional()
+        .describe("Roster status. Defaults to active."),
+      project_path_mode: z
+        .enum(["strict", "create"])
+        .optional()
+        .describe("strict requires an existing directory; create creates it."),
+      dry_run: DryRunSchema,
+    },
+  },
+  async ({ project_handle, project_path, status, project_path_mode, dry_run }) => {
+    try {
+      const result = createMessagingProject({
+        project_handle,
+        project_path,
+        status,
+        project_path_mode,
+        dry_run,
+      });
+      return toJsonContent(result);
+    } catch (error) {
+      throw toErrorMessage(error);
+    }
+  }
+);
+
+server.registerTool(
   "handover_self",
   {
     description: "Write a standard high-priority Handover message to the same handle for renewal workflows.",
@@ -462,10 +530,11 @@ async function main() {
 
 /** Public MCP surface — message lifecycle only.
 Exposed: read_mail, write_mail, cancel_mail, edit_mail, archive_mail.
-Registered but NOT listed (CLI/skills-only by design): read_recent_archive,
+Registered but NOT listed (setup/routing by design): read_recent_archive,
 get_projects, get_roster, resolve_handle_candidates, get_member_context,
-init_mail, handover_self, get_outbox. Keep both lists in sync with the
-registerTool() calls above. */
+init_mail, handover_self, get_outbox, bootstrap_common, create_project.
+That makes 5 lifecycle tools + 10 setup/routing tools registered above.
+Keep both lists in sync with the registerTool() calls above. */
 export function listTools(): string[] {
 return [
 "read_mail",

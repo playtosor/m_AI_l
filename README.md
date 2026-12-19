@@ -63,7 +63,7 @@ Requirements: Node.js >= 18, pnpm >= 9.
 ```bash
 pnpm install
 pnpm -r build     # compiles packages/core and packages/mcp
-pnpm -r test      # 478 tests
+pnpm -r test      # 499 tests
 ```
 
 Configure the project registry path, then point an MCP client at the server:
@@ -81,7 +81,7 @@ Client configuration (local MCP server, stdio):
   "mcp": {
     "m_AI_l_MCP": {
       "type": "local",
-      "command": ["node", "<repo>/Vibe/mcp_server/packages/mcp/dist/server.js"],
+      "command": ["node", "<repo>/packages/mcp/dist/server.js"],
       "environment": { "COMMON_PATH": "PATH/TO/COMMON/DIRECTORY" }
     }
   }
@@ -171,12 +171,13 @@ Business errors: `ProjectNotFoundError`, `RosterEntryNotFoundError`,
 
 ## API MCP (`@m_ai_l/mcp`)
 
-The MCP server registers 13 tools. All are technically callable by any MCP client.
+The MCP server registers 15 tools. All are technically callable by any MCP client.
 However, we recommend harnesses restrict autonomous agent access to the **5 message
 lifecycle tools** (`read_mail`, `write_mail`, `edit_mail`, `cancel_mail`, `archive_mail`).
-The remaining 8 tools (`get_projects`, `get_roster`, `resolve_handle_candidates`,
-`get_member_context`, `init_mail`, `handover_self`, `read_recent_archive`, `get_outbox`)
-are intended for CLI or administrative setup, not for autonomous agent use.
+The remaining 10 tools (`get_projects`, `get_roster`, `resolve_handle_candidates`,
+`get_member_context`, `init_mail`, `handover_self`, `read_recent_archive`, `get_outbox`,
+`bootstrap_common`, `create_project`) are intended for CLI or administrative setup,
+not for autonomous agent use.
 
 | Tool | Input (required, optional...) | Purpose note |
 |---|---|---|
@@ -193,6 +194,8 @@ are intended for CLI or administrative setup, not for autonomous agent use.
 | `init_mail` | `project_handle`, `handle`, `role`, `mailbox?`, `status?` | Create messaging files + roster entry |
 | `handover_self` | `project_handle`, `handle`, `body`, `sender?` | Standardized self-handover note |
 | `get_outbox` | `project_handle`, `handle` | Read outbox (read-only, write path is frozen) |
+| `bootstrap_common` | `ensure_common_entry?`, `dry_run?` | Create the COMMON files (`projects_config.md`, archive, `roster.md`), register the COMMON entry, and ensure a `HUMAN` entry in every listed project's roster; requires an existing `COMMON_PATH` |
+| `create_project` | `project_handle`, `project_path`, `status?`, `project_path_mode?`, `dry_run?` | Register a project in `projects_config.md` and create its `roster.md`; `project_path` must be absolute and `COMMON` cannot be created here |
 
 `write_mail` with `sender_project_handle` different from `project_handle` signs
 the sender as `ORIGIN/HANDLE` for cross-project delivery. Cancel and edit only
