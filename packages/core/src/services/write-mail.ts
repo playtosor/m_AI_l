@@ -18,6 +18,7 @@ import { resolveMemberPaths } from "./member-paths";
 import { sanitizeSubjectDelimiter } from "../lib/message-format";
 import { resolveEffectiveSender } from "../lib/sender-resolution";
 import { appendActivityLog } from "../lib/activity-log";
+import { resolveHarnessId } from "../lib/harness";
 
 /**
  * Delivers a message to the recipient's mailbox, then logs it in the sender's
@@ -127,6 +128,9 @@ export function writeMail(
     // are distinguishable. Intra-project sends repeat the same value. Kept as
     // derived (not normalized): "Activity log case" is a separate ticket.
     sender_project: originProjectHandle,
+    // Observability only (P6 D1): the harness is resolved lazily here and
+    // never enters the message, the outbox or the roster.
+    harness: resolveHarnessId(),
   });
 
   return { effectiveSender, timestamp, outboxWriteFailed };

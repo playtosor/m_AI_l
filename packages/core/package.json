@@ -1,12 +1,12 @@
 {
   "name": "@m_ai_l/core",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "m_AI_l async inter-agent messaging core",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
     "dist",
-    "!dist/coordinateur-helpers"
+    "NOTICE"
   ],
   "scripts": {
     "build": "tsc",

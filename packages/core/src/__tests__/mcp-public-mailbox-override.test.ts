@@ -3,6 +3,21 @@ import path from "path";
 
 const tempDir = fs.mkdtempSync(path.join(require("os").tmpdir(), "mcp-public-test-"));
 
+// server.ts calls main() at module load: without this stub the real
+// StdioServerTransport starts and holds stdin, and jest may never exit.
+// Same capture stub as mcp-server-tools.test.ts: connect() is a no-op.
+jest.mock("@modelcontextprotocol/sdk/server/mcp.js", () => {
+  class McpServer {
+    registerTool(): this {
+      return this;
+    }
+    async connect(): Promise<void> {
+      // no-op: the stdio transport must not open a handle in tests
+    }
+  }
+  return { McpServer };
+});
+
 // Mock constants.ts
 jest.mock("../domain/constants", () => ({
   resolveProjectRoot: () => tempDir,

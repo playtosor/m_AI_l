@@ -9,13 +9,13 @@
     "id": "1178318564",
     "subfolder": "packages/mcp"
   },
-  "version": "1.1.0",
+  "version": "1.2.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@m_ai_l/mcp",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "runtimeHint": "npx",
       "runtimeArguments": [
         {
@@ -40,6 +40,13 @@
         {
           "name": "COMMON_PATH",
           "description": "Absolute path to the m_AI_l COMMON directory. Optional: falls back to ~/.m_ai_l/config.json.",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "M_AI_L_HARNESS",
+          "description": "Optional harness id (e.g. claude-code, zcode, opencode), uppercased in the activity/read logs. Unset logs not_set.",
           "isRequired": false,
           "format": "string",
           "isSecret": false

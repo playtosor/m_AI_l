@@ -5,6 +5,7 @@ import path from "path";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "activity-feed-test-"));
 const logPath = path.join(tempDir, "activity.log");
+const readerLogPath = path.join(tempDir, "reader.log");
 
 // packages/core/src/__tests__ -> packages/mcp/cli
 const CLI = path.resolve(__dirname, "../../../mcp/cli/activity-feed.js");
@@ -20,6 +21,7 @@ function runCli(args: string[]): { status: number | null; stdout: string; stderr
 describe("activity-feed CLI reader", () => {
   beforeEach(() => {
     fs.rmSync(logPath, { force: true });
+    fs.rmSync(readerLogPath, { force: true });
   });
 
   afterAll(() => {
@@ -79,11 +81,11 @@ describe("activity-feed CLI reader", () => {
     expect(feed[0].subject).toBe("good-entry");
   });
 
-  it("skips foreign lines with too many fields (7+) instead of silently dropping columns", () => {
+  it("skips foreign lines with too many fields (8+) instead of silently dropping columns", () => {
     fs.writeFileSync(
       logPath,
       "2026-10-17T10:00:00.000Z\tPROJ\tSENDER\tRECIPIENT\tok\n" +
-        "2026-10-17T12:00:00.000Z\tPROJ\tSENDER\tRECIPIENT\ttoo\tmany\tfields\n"
+        "2026-10-17T12:00:00.000Z\tPROJ\tSENDER\tRECIPIENT\ttoo\tmany\tfields\textra\n"
     );
 
     const { status, stdout } = runCli([]);
@@ -92,6 +94,130 @@ describe("activity-feed CLI reader", () => {
     const feed = JSON.parse(stdout);
     expect(feed).toHaveLength(1);
     expect(feed[0].subject).toBe("ok");
+  });
+
+  it("exposes harness from the 7th field of a valid 7-field line (P6 D2)", () => {
+    fs.writeFileSync(
+      logPath,
+      "2026-10-17T10:00:00.000Z\tTEST\tARCHI\tRECIPIENT\thello\tTEST\tZCODE\n"
+    );
+
+    const { status, stdout } = runCli([]);
+
+    expect(status).toBe(0);
+    const feed = JSON.parse(stdout);
+    expect(feed).toHaveLength(1);
+    expect(feed[0].subject).toBe("hello");
+    expect(feed[0].sender_project).toBe("TEST");
+    expect(feed[0].harness).toBe("ZCODE");
+  });
+
+  it("falls back to harness=not_set for legacy 5/6-field lines and an empty 7th field", () => {
+    fs.writeFileSync(
+      logPath,
+      "2026-10-17T10:00:00.000Z\tTEST\tARCHI\tRECIPIENT\tlegacy5\n" +
+        "2026-10-17T10:01:00.000Z\tTEST\tARCHI\tRECIPIENT\tlegacy6\tTEST\n" +
+        "2026-10-17T10:02:00.000Z\tTEST\tARCHI\tRECIPIENT\tempty7\tTEST\t\n"
+    );
+
+    const { status, stdout } = runCli([]);
+
+    expect(status).toBe(0);
+    // Newest-first: empty7, legacy6, legacy5.
+    expect(JSON.parse(stdout).map((entry: { harness: string }) => entry.harness)).toEqual([
+      "not_set",
+      "not_set",
+      "not_set",
+    ]);
+  });
+
+  it("--source reader reads reader.log (exactly 6 fields) and skips lines with another field count", () => {
+    fs.writeFileSync(
+      readerLogPath,
+      "2026-10-17T10:00:00.000Z\tTEST\tEXEC\tconsume\t2\tZCODE\n" +
+        "2026-10-17T10:01:00.000Z\tTEST\tARCHI\tpeek\t0\t\n" +
+        "2026-10-17T10:02:00.000Z\tTEST\tFIVE\tpeek\t1\n" +
+        "2026-10-17T10:03:00.000Z\tTEST\tSEVEN\tpeek\t1\tZCODE\textra\n" +
+        "not-a-timestamp\tTEST\tBADTS\tpeek\t1\tZCODE\n"
+    );
+
+    const { status, stdout } = runCli(["--source", "reader"]);
+
+    expect(status).toBe(0);
+    const feed = JSON.parse(stdout);
+    expect(feed).toHaveLength(2); // 5-field, 7-field and bad-timestamp lines skipped
+    expect(feed[1]).toEqual({
+      timestamp: "2026-10-17T10:00:00.000Z",
+      project: "TEST",
+      handle: "EXEC",
+      mode: "consume",
+      count: 2,
+      harness: "ZCODE",
+    });
+    expect(feed[0]).toEqual({
+      timestamp: "2026-10-17T10:01:00.000Z",
+      project: "TEST",
+      handle: "ARCHI",
+      mode: "peek",
+      count: 0,
+      harness: "not_set",
+    });
+  });
+
+  it("--source defaults to activity (backward compatible) when both logs exist", () => {
+    fs.writeFileSync(logPath, "2026-10-17T10:00:00.000Z\tACT\tSENDER\tRECIPIENT\tfrom-activity\n");
+    fs.writeFileSync(readerLogPath, "2026-10-17T10:00:00.000Z\tREAD\tEXEC\tconsume\t1\tZCODE\n");
+
+    const { status, stdout } = runCli([]);
+    const defaultFeed = JSON.parse(stdout);
+    const explicitFeed = JSON.parse(runCli(["--source", "activity"]).stdout);
+
+    expect(status).toBe(0);
+    expect(defaultFeed).toEqual(explicitFeed);
+    expect(defaultFeed).toHaveLength(1);
+    expect(defaultFeed[0].project).toBe("ACT");
+    expect(defaultFeed[0].subject).toBe("from-activity");
+  });
+
+  it("--source reader honours --since and --limit (newest-first) and returns [] when reader.log is missing", () => {
+    // Missing log -> empty array, exit 0.
+    const missing = runCli(["--source", "reader"]);
+    expect(missing.status).toBe(0);
+    expect(JSON.parse(missing.stdout)).toEqual([]);
+
+    fs.writeFileSync(
+      readerLogPath,
+      "2026-10-15T10:00:00.000Z\tTEST\tEXEC\tconsume\t1\tZCODE\n" +
+        "2026-10-17T10:00:00.000Z\tTEST\tARCHI\tconsume\t3\tZCODE\n" +
+        "2026-10-17T11:00:00.000Z\tTEST\tCHEF\tconsume\t1\tZCODE\n"
+    );
+
+    const { status, stdout } = runCli(["--source", "reader", "--since", "2026-10-17T00:00:00Z", "--limit", "1"]);
+
+    expect(status).toBe(0);
+    const feed = JSON.parse(stdout);
+    expect(feed).toHaveLength(1);
+    expect(feed[0].handle).toBe("CHEF");
+  });
+
+  it("--source without a value exits 1 with a stderr message", () => {
+    fs.writeFileSync(readerLogPath, "2026-10-17T10:00:00.000Z\tTEST\tEXEC\tconsume\t1\tZCODE\n");
+
+    const { status, stdout, stderr } = runCli(["--source"]);
+
+    expect(status).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("Invalid --source value");
+  });
+
+  it("--source with an unknown value exits 1 with a stderr message", () => {
+    fs.writeFileSync(readerLogPath, "2026-10-17T10:00:00.000Z\tTEST\tEXEC\tconsume\t1\tZCODE\n");
+
+    const { status, stdout, stderr } = runCli(["--source", "bogus"]);
+
+    expect(status).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("Invalid --source value");
   });
 
   it("exposes sender_project from the 6th field when present", () => {

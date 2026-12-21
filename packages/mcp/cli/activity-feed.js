@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-// Activity feed CLI reader — prints the cross-project activity log as JSON.
+// Activity feed CLI reader — prints a COMMON_ROOT log as JSON: activity.log by
+// default, reader.log with `--source reader`.
 //
 // CLI-only (D3/D14): this is NOT an MCP tool and must never be exposed as one.
 // The console spawns it to render a live activity feed. Lenient by design
@@ -13,11 +14,20 @@ const path = require("path");
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 500;
-// Lines carry 5 (legacy) or 6 (current) fields: timestamp, project, sender,
-// recipient, subject, and the optional sender_project. Any other count is
-// foreign data and is skipped (D12).
-const MIN_FIELD_COUNT = 5;
-const MAX_FIELD_COUNT = 6;
+// Mirrors core `lib/harness.ts` (HARNESS_NOT_SET). Kept inline so the CLI
+// stays standalone (no runtime dependency on the @m_ai_l/core build).
+const HARNESS_NOT_SET = "not_set";
+// The selectable logs, by --source value. activity is the default (backward
+// compatible with every pre-1.2.0 invocation).
+const LOG_FILES = { activity: "activity.log", reader: "reader.log" };
+// activity.log lines carry 5 (legacy), 6 or 7 (current) fields: timestamp,
+// project, sender, recipient, subject, the optional sender_project and the
+// optional harness. Any other count is foreign data and is skipped (D12).
+const ACTIVITY_MIN_FIELD_COUNT = 5;
+const ACTIVITY_MAX_FIELD_COUNT = 7;
+// reader.log lines carry EXACTLY 6 fields: timestamp, project, handle, mode,
+// count, harness (A3).
+const READER_FIELD_COUNT = 6;
 
 // Mirrors core `domain/constants.ts` (resolveCommonRoot): COMMON_PATH env
 // wins, otherwise ~/.m_ai_l/config.json (commonPath key), otherwise an
@@ -60,6 +70,7 @@ function parseArgs(argv) {
   const args = argv.slice(2);
   let since = null;
   let limit = DEFAULT_LIMIT;
+  let source = "activity";
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--since" && args[i + 1] !== undefined) {
@@ -70,6 +81,16 @@ function parseArgs(argv) {
         throw new Error(`Invalid --limit value: ${args[i]}`);
       }
       limit = Math.min(parsed, MAX_LIMIT);
+    } else if (args[i] === "--source") {
+      // A5: a missing or unknown value is an error, not a silent fallback to
+      // the default log — an empty feed from the wrong log is undetectable.
+      source = args[++i];
+      if (!Object.hasOwn(LOG_FILES, source)) {
+        const expected = Object.keys(LOG_FILES).join(" or ");
+        throw new Error(
+          `Invalid --source value: ${source === undefined ? "(missing)" : source} (expected ${expected})`
+        );
+      }
     }
   }
 
@@ -77,7 +98,7 @@ function parseArgs(argv) {
     throw new Error(`Invalid --since value: ${since}`);
   }
 
-  return { since, limit };
+  return { since, limit, source };
 }
 
 // Legacy 5-field lines carry no sender_project. Derive it deterministically:
@@ -89,24 +110,58 @@ function deriveSenderProject(sender, project) {
   return idx > 0 ? sender.substring(0, idx) : project;
 }
 
-function readActivityFeed({ since, limit }) {
-  const logPath = path.join(resolveCommonRoot(), "activity.log");
+// activity.log: timestamp \t project \t sender \t recipient \t subject \t
+// sender_project \t harness.
+function toActivityEntry([timestamp, project, sender, recipient, subject, senderProject, harness]) {
+  return {
+    timestamp,
+    project,
+    sender,
+    recipient,
+    subject,
+    // A missing OR empty 6th field falls back to the derived origin (robust
+    // to truncated or hand-edited lines).
+    sender_project: senderProject ? senderProject : deriveSenderProject(sender, project),
+    // Legacy 5/6-field lines and an empty 7th field carry no harness.
+    harness: harness ? harness : HARNESS_NOT_SET,
+  };
+}
+
+// reader.log: timestamp \t project \t handle \t mode \t count \t harness.
+function toReaderEntry([timestamp, project, handle, mode, count, harness]) {
+  return {
+    timestamp,
+    project,
+    handle,
+    mode,
+    // Lenient: a non-numeric count (hand-edited line) is exposed as null.
+    count: Number.parseInt(count, 10),
+    harness: harness ? harness : HARNESS_NOT_SET,
+  };
+}
+
+function readFeed({ since, limit, source }) {
+  const logPath = path.join(resolveCommonRoot(), LOG_FILES[source]);
   if (!fs.existsSync(logPath)) {
     return [];
   }
 
+  const isReader = source === "reader";
   const sinceTime = since === null ? null : new Date(since).getTime();
   const lines = fs.readFileSync(logPath, "utf8").split("\n").filter(Boolean);
   const entries = [];
 
   for (const line of lines) {
     const parts = line.split("\t");
-    if (parts.length < MIN_FIELD_COUNT || parts.length > MAX_FIELD_COUNT) {
+    // A3: activity accepts 5..7 fields, reader EXACTLY 6.
+    const fieldCountOk = isReader
+      ? parts.length === READER_FIELD_COUNT
+      : parts.length >= ACTIVITY_MIN_FIELD_COUNT && parts.length <= ACTIVITY_MAX_FIELD_COUNT;
+    if (!fieldCountOk) {
       continue; // D12: malformed field count — skip
     }
 
-    const [timestamp, project, sender, recipient, subject, senderProject] = parts;
-    const entryTime = new Date(timestamp).getTime();
+    const entryTime = new Date(parts[0]).getTime();
     if (Number.isNaN(entryTime)) {
       continue; // D12: unparseable timestamp — skip
     }
@@ -115,16 +170,7 @@ function readActivityFeed({ since, limit }) {
       continue;
     }
 
-    entries.push({
-      timestamp,
-      project,
-      sender,
-      recipient,
-      subject,
-      // A missing OR empty 6th field falls back to the derived origin (robust
-      // to truncated or hand-edited lines).
-      sender_project: senderProject ? senderProject : deriveSenderProject(sender, project),
-    });
+    entries.push(isReader ? toReaderEntry(parts) : toActivityEntry(parts));
   }
 
   // D13: newest-first. The writer appends chronologically, so reverse() gives
@@ -134,8 +180,8 @@ function readActivityFeed({ since, limit }) {
 }
 
 function main() {
-  const { since, limit } = parseArgs(process.argv);
-  const feed = readActivityFeed({ since, limit });
+  const { since, limit, source } = parseArgs(process.argv);
+  const feed = readFeed({ since, limit, source });
   process.stdout.write(`${JSON.stringify(feed, null, 2)}\n`);
 }
 

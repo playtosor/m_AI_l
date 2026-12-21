@@ -4,6 +4,8 @@ import { getRoster } from "../repositories/roster-repo";
 import { readMailboxSnapshotFromPath } from "../repositories/mailbox-repo";
 import { resolveArchivePathFromMailboxPath, resolveMemberMailboxPath } from "./mail-routing";
 import { resolveHandleCandidatesService } from "./resolve-handle-candidates";
+import { appendReaderLog } from "../lib/reader-log";
+import { resolveHarnessId } from "../lib/harness";
 
 export function readRecentArchiveService(
   handle: string,
@@ -45,6 +47,20 @@ export function readRecentArchiveService(
   const archivePath = resolveArchivePathFromMailboxPath(mailboxPath);
   const snapshot = readMailboxSnapshotFromPath(archivePath);
   const messages = snapshot.messages.slice(-boundedLimit).reverse();
+
+  // Observability only (P6 D3): logged only on status ok. archive_peek never
+  // counts as read activity (D4 location rule), so crash-recovery and console
+  // inspection leave no "last seen" trace. Console inspection must use
+  // listMessages/countMessages, never readMail.
+  appendReaderLog({
+    timestamp: new Date().toISOString(),
+    // The mailbox host is the RESOLVED candidate's project, not the caller's.
+    project: resolvedCandidate.project_handle,
+    handle,
+    mode: "archive_peek",
+    count: messages.length,
+    harness: resolveHarnessId(),
+  });
 
   return {
     status: "ok",

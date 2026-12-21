@@ -26,8 +26,8 @@ Writes are atomic and lightly locked, so several agents can work in parallel wit
 Three ways in, depending on your harness:
 
 - **npm — any MCP client (recommended)**: `@m_ai_l/mcp` (bundled server bin
-  `m-ai-l-mcp` + activity feed CLI bin `m-ai-l-activity-feed`) and
-  `@m_ai_l/core` (library). Requires Node.js >= 18 — see
+  `m-ai-l-mcp` + activity feed CLI bin `m-ai-l-activity-feed`, plus the `mcp`
+  alias) and `@m_ai_l/core` (library). Requires Node.js >= 18 — see
   [From npm](#from-npm-consumers) below.
 - **Claude Code / ZCode plugin**: `m-ai-l-mailbox` (see `plugin/`), distributed
   via the GitHub marketplace (`.claude-plugin/marketplace.json` at repo root).
@@ -52,9 +52,18 @@ Add the server to your MCP client configuration:
 }
 ```
 
-Use the `-p <package> <bin>` form — the package ships two bins, so bare
-`npx @m_ai_l/mcp` is ambiguous. Then run the ARO skill (`skills/messaging/aro.md`)
-for guided setup, or call `get_projects` / `init_mail` / `write_mail` directly.
+Prefer the explicit `-p <package> <bin>` form: the package ships three bins
+(`m-ai-l-mcp`, `m-ai-l-activity-feed` and the `mcp` alias), and the explicit form
+stays unambiguous whatever a later version adds. Bare `npx -y @m_ai_l/mcp` also
+works since 1.1.0 — npm picks the bin whose name matches the unscoped package
+name (`mcp`), which points at the server.
+
+Optional: add `"M_AI_L_HARNESS": "claude-code"` (or your own harness id) next to
+`COMMON_PATH` in the `env` block to tag your sends and reads in the observability
+logs — see [Activity feed](#activity-feed).
+
+Then run the ARO skill (`skills/messaging/aro.md`) for guided setup, or call
+`get_projects` / `init_mail` / `write_mail` directly.
 
 ### From source (contributors)
 
@@ -63,7 +72,7 @@ Requirements: Node.js >= 18, pnpm >= 9.
 ```bash
 pnpm install
 pnpm -r build     # compiles packages/core and packages/mcp
-pnpm -r test      # 499 tests
+pnpm -r test      # 530 tests
 ```
 
 Configure the project registry path, then point an MCP client at the server:
@@ -107,6 +116,14 @@ mid-session (e.g. by ARO) is picked up without a restart. A present-but-corrupt
 home config raises `ConfigCorruptionError` — never silently ignored. The
 activity feed CLI resolves `COMMON_PATH` with the same chain (exit 1 + stderr
 on missing or corrupt config).
+
+`M_AI_L_HARNESS` (optional) tags every send and read in the observability
+logs with the harness that performed it (for example `zcode`, `claude-code`).
+The value is trimmed, validated against `^[A-Za-z0-9_-]{1,32}$` and
+uppercased. Unset (the default) or empty → logged as `not_set`; an invalid
+value → `not_set` plus a warning. Environment variable only (it is not read
+from the home config), and metadata only: it never appears in messages,
+mailboxes, rosters or handle resolution.
 
 ## Troubleshooting
 
@@ -169,6 +186,11 @@ Business errors: `ProjectNotFoundError`, `RosterEntryNotFoundError`,
 `RosterEntryInactiveError`, `RosterEntryExistsError`, `MailboxNotFoundError`,
 `FileOperationError`, `InvalidMessageFormatError`.
 
+Since 1.2.0 the 23 `coord_*` facade functions are public too, through the
+documented subpath `@m_ai_l/core/dist/coordinateur-helpers` (not re-exported
+from the main entry point) — see
+[`packages/core/README.md`](packages/core/README.md#coordinateur-facade-coord_).
+
 ## API MCP (`@m_ai_l/mcp`)
 
 The MCP server registers 15 tools. All are technically callable by any MCP client.
@@ -212,15 +234,19 @@ message. See `skills/README.md`.
 
 ## Activity feed
 
-Every send is appended to `[COMMON_PATH]/activity.log` (best-effort, 30-day
-retention via prune). Read it as JSON with the CLI bin — intentionally not an
-MCP tool:
+Every send is appended to `[COMMON_PATH]/activity.log` and every read to
+`[COMMON_PATH]/reader.log` (best-effort, 30-day retention via prune). Read
+either as JSON with the CLI bin — intentionally not an MCP tool:
 
 ```bash
 npx -y -p @m_ai_l/mcp m-ai-l-activity-feed --since 2026-11-01 --limit 20
+npx -y -p @m_ai_l/mcp m-ai-l-activity-feed --source reader --limit 20
 ```
 
-Newest first; missing log yields `[]` (exit 0); malformed lines are skipped.
+`--source` defaults to `activity`. Newest first; missing log yields `[]`
+(exit 0); malformed lines are skipped. Field tables, the "last known
+activity" location rule and the version-skew warning: see
+[Observability logs](packages/mcp/README.md#observability-logs).
 
 ## License
 
