@@ -59,6 +59,65 @@ describe("activity-feed CLI reader", () => {
     expect(feed[1].subject).toBe("m3");
   });
 
+  describe("--all and the 10000 cap (r617)", () => {
+    const LINE_COUNT = 600; // above the former cap of 500
+
+    function writeLargeLog(): void {
+      const lines: string[] = [];
+      for (let i = 0; i < LINE_COUNT; i++) {
+        lines.push(`2026-10-17T10:00:${String(i % 60).padStart(2, "0")}.00${String(i).padStart(3, "0")}Z\tPROJ\tSENDER\tRECIPIENT\tm${i}`);
+      }
+      fs.writeFileSync(logPath, `${lines.join("\n")}\n`);
+    }
+
+    beforeEach(() => {
+      writeLargeLog();
+    });
+
+    it("--all returns every matching entry, newest first", () => {
+      const { status, stdout } = runCli(["--all"]);
+
+      expect(status).toBe(0);
+      const feed = JSON.parse(stdout);
+      expect(feed).toHaveLength(LINE_COUNT);
+      expect(feed[0].subject).toBe(`m${LINE_COUNT - 1}`);
+      expect(feed[LINE_COUNT - 1].subject).toBe("m0");
+    });
+
+    it("--limit 600 returns 600 entries (cap raised from 500 to 10000)", () => {
+      const { status, stdout, stderr } = runCli(["--limit", "600"]);
+
+      expect(status).toBe(0);
+      expect(stderr).toBe(""); // 600 is under the cap: no warning
+      expect(JSON.parse(stdout)).toHaveLength(600);
+    });
+
+    it("--limit above 10000 is clamped with a stderr warning; stdout stays valid JSON", () => {
+      const { status, stdout, stderr } = runCli(["--limit", "50000"]);
+
+      expect(status).toBe(0);
+      expect(stderr).toContain(
+        "[activity-feed] Warning: --limit 50000 clamped to MAX_LIMIT=10000. Use --all for the full log."
+      );
+      expect(JSON.parse(stdout)).toHaveLength(LINE_COUNT); // every line of the fixture, cut at 10000
+    });
+
+    it("--all and --limit together exit 1 with a mutual-exclusion error", () => {
+      const { status, stdout, stderr } = runCli(["--all", "--limit", "5"]);
+
+      expect(status).toBe(1);
+      expect(stdout).toBe("");
+      expect(stderr).toContain("--all and --limit are mutually exclusive");
+    });
+
+    it("--limit 0 returns [] (guard)", () => {
+      const { status, stdout } = runCli(["--limit", "0"]);
+
+      expect(status).toBe(0);
+      expect(JSON.parse(stdout)).toEqual([]);
+    });
+  });
+
   it("skips malformed lines (too few fields, unparseable timestamp) and returns [] when the log is missing (never crashes)", () => {
     // Best-effort: missing log -> empty array, exit 0.
     const missing = runCli([]);

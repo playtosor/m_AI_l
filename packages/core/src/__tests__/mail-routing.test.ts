@@ -9,8 +9,17 @@ import path from "path";
 // Lazy resolution (D1/D4): COMMON_PATH must be set before any
 // validateAbsoluteMailboxPath call. A tmpdir keeps the test hermetic
 // instead of relying on the machine's real common folder.
+// Set at module scope because the calls run at test time only, but saved
+// here so afterAll restores the caller's value (r617: --runInBand shares one
+// process, an unset-or-overwritten COMMON_PATH leaks into the other suites).
 const commonRootDir = fs.mkdtempSync(path.join(os.tmpdir(), "mail-routing-common-"));
+const originalCommonPath = process.env.COMMON_PATH;
 process.env.COMMON_PATH = commonRootDir;
+
+// Cross-platform (r617): the DEMO project is a real directory built with
+// path.join. A hard-coded drive path is not absolute on POSIX, where the
+// Linux CI runner executes this suite.
+const demoProjectDir = fs.mkdtempSync(path.join(os.tmpdir(), "mail-routing-demo-"));
 
 jest.mock("../lib/paths", () => ({
   getProjectsPath: () => path.join(__dirname, "test_projects_config.md"),
@@ -42,9 +51,9 @@ describe("validateAbsoluteMailboxPath", () => {
       projectsFile,
       "| Project | Path |\n" +
       "|---------|------|\n" +
-      "| DEMO | C:\\dev\\demo |\n"
+      `| DEMO | ${demoProjectDir} |\n`
     );
-    const testPath = "C:\\dev\\demo\\mailbox_test.md";
+    const testPath = path.join(demoProjectDir, "mailbox_test.md");
     expect(() => validateAbsoluteMailboxPath(testPath)).not.toThrow();
   });
 
@@ -52,9 +61,9 @@ describe("validateAbsoluteMailboxPath", () => {
     fs.writeFileSync(
       projectsFile,
       "| Project | Path | Status |\n|---------|------|--------|\n" +
-      "| DEMO | C:\\dev\\demo | active |\n"
+      `| DEMO | ${demoProjectDir} | active |\n`
     );
-    const testPath = "C:\\dev\\demo\\mailbox_test.md";
+    const testPath = path.join(demoProjectDir, "mailbox_test.md");
     expect(() => validateAbsoluteMailboxPath(testPath)).not.toThrow();
   });
 
@@ -63,7 +72,7 @@ describe("validateAbsoluteMailboxPath", () => {
       projectsFile,
       "| Project | Path |\n" +
       "|---------|------|\n" +
-      "| DEMO | C:\\dev\\demo |\n"
+      `| DEMO | ${demoProjectDir} |\n`
     );
     const testPath = "C:\\Windows\\System32\\evil.md";
     expect(() => validateAbsoluteMailboxPath(testPath)).toThrow(FileOperationError);
@@ -73,9 +82,9 @@ describe("validateAbsoluteMailboxPath", () => {
     fs.writeFileSync(
       projectsFile,
       "| Project | Path | Status |\n|---------|------|--------|\n" +
-      "| DEMO | C:\\dev\\demo | inactive |\n"
+      `| DEMO | ${demoProjectDir} | inactive |\n`
     );
-    const testPath = "C:\\dev\\demo\\mailbox.md";
+    const testPath = path.join(demoProjectDir, "mailbox.md");
     expect(() => validateAbsoluteMailboxPath(testPath)).toThrow(FileOperationError);
   });
 
@@ -89,9 +98,9 @@ describe("validateAbsoluteMailboxPath", () => {
       projectsFile,
       "| Project | Path |\n" +
       "|---------|------|\n" +
-      "| DEMO | C:\\dev\\demo |\n"
+      `| DEMO | ${demoProjectDir} |\n`
     );
-    expect(() => validateAbsoluteMailboxPath("C:\\dev\\demo")).toThrow(FileOperationError);
+    expect(() => validateAbsoluteMailboxPath(demoProjectDir)).toThrow(FileOperationError);
   });
 });
 
@@ -163,7 +172,7 @@ describe("resolveMemberMailboxPath mailboxOverride (R4)", () => {
     fs.writeFileSync(
       projectsFile,
       "| Project | Path | Status |\n|---------|------|--------|\n" +
-      "| DEMO | C:\\dev\\demo | active |\n"
+      `| DEMO | ${demoProjectDir} | active |\n`
     );
   });
 
@@ -188,7 +197,7 @@ describe("resolveMemberMailboxPath mailboxOverride (R4)", () => {
   });
 
   it("accepts an override under a mocked active project", () => {
-    const projectPath = "C:\\dev\\demo";
+    const projectPath = demoProjectDir;
     const roster = [{ handle: "AGENT1", role: "Agent", mailbox: "mailbox_AGENT1.md", status: "active" as const }];
     const insideProject = path.join(projectPath, "mailbox_AGENT1.md");
     expect(resolveMemberMailboxPath(projectPath, roster, "AGENT1", insideProject)).toBe(insideProject);
@@ -196,6 +205,11 @@ describe("resolveMemberMailboxPath mailboxOverride (R4)", () => {
 });
 
 afterAll(() => {
-  delete process.env.COMMON_PATH;
+  if (originalCommonPath === undefined) {
+    delete process.env.COMMON_PATH;
+  } else {
+    process.env.COMMON_PATH = originalCommonPath;
+  }
   fs.rmSync(commonRootDir, { recursive: true, force: true });
+  fs.rmSync(demoProjectDir, { recursive: true, force: true });
 });

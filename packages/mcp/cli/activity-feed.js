@@ -13,7 +13,7 @@ const os = require("os");
 const path = require("path");
 
 const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 500;
+const MAX_LIMIT = 10000;
 // Mirrors core `lib/harness.ts` (HARNESS_NOT_SET). Kept inline so the CLI
 // stays standalone (no runtime dependency on the @m_ai_l/core build).
 const HARNESS_NOT_SET = "not_set";
@@ -71,6 +71,9 @@ function parseArgs(argv) {
   let since = null;
   let limit = DEFAULT_LIMIT;
   let source = "activity";
+  let all = false;
+  let limitGiven = false;
+  let clampedFrom = null;
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--since" && args[i + 1] !== undefined) {
@@ -80,7 +83,15 @@ function parseArgs(argv) {
       if (Number.isNaN(parsed) || parsed < 0) {
         throw new Error(`Invalid --limit value: ${args[i]}`);
       }
-      limit = Math.min(parsed, MAX_LIMIT);
+      limitGiven = true;
+      if (parsed > MAX_LIMIT) {
+        clampedFrom = parsed;
+        limit = MAX_LIMIT;
+      } else {
+        limit = parsed;
+      }
+    } else if (args[i] === "--all") {
+      all = true;
     } else if (args[i] === "--source") {
       // A5: a missing or unknown value is an error, not a silent fallback to
       // the default log — an empty feed from the wrong log is undetectable.
@@ -97,8 +108,18 @@ function parseArgs(argv) {
   if (since !== null && Number.isNaN(new Date(since).getTime())) {
     throw new Error(`Invalid --since value: ${since}`);
   }
+  if (all && limitGiven) {
+    throw new Error("--all and --limit are mutually exclusive");
+  }
+  // Warned only once the arguments are valid, so stdout stays pure JSON and
+  // an invalid call prints its error alone.
+  if (clampedFrom !== null) {
+    console.error(
+      `[activity-feed] Warning: --limit ${clampedFrom} clamped to MAX_LIMIT=${MAX_LIMIT}. Use --all for the full log.`
+    );
+  }
 
-  return { since, limit, source };
+  return { since, limit, source, all };
 }
 
 // Legacy 5-field lines carry no sender_project. Derive it deterministically:
@@ -140,7 +161,7 @@ function toReaderEntry([timestamp, project, handle, mode, count, harness]) {
   };
 }
 
-function readFeed({ since, limit, source }) {
+function readFeed({ since, limit, source, all }) {
   const logPath = path.join(resolveCommonRoot(), LOG_FILES[source]);
   if (!fs.existsSync(logPath)) {
     return [];
@@ -176,12 +197,13 @@ function readFeed({ since, limit, source }) {
   // D13: newest-first. The writer appends chronologically, so reverse() gives
   // descending order without a re-sort.
   entries.reverse();
-  return entries.slice(0, limit);
+  // --all: every matching entry, no slice.
+  return all ? entries : entries.slice(0, limit);
 }
 
 function main() {
-  const { since, limit, source } = parseArgs(process.argv);
-  const feed = readFeed({ since, limit, source });
+  const { since, limit, source, all } = parseArgs(process.argv);
+  const feed = readFeed({ since, limit, source, all });
   process.stdout.write(`${JSON.stringify(feed, null, 2)}\n`);
 }
 

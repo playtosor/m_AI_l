@@ -1,3 +1,4 @@
+import path from "path";
 import { cancelMail } from "../services/cancel-mail";
 import { getProject, getProjects } from "../repositories/projects-repo";
 import { getRoster } from "../repositories/roster-repo";
@@ -11,6 +12,11 @@ jest.mock("../lib/lock", () => ({
   withFileLock: (_path: string, _op: string, cb: () => unknown) => cb(),
 }));
 
+// Hermetic (r617): mailbox_override validation resolves COMMON_ROOT. CI has
+// no ambient COMMON_PATH, so point it at a fixture root next to the mocked
+// project "/test/project", and restore the previous value after each test.
+const originalCommonPath = process.env.COMMON_PATH;
+
 describe("cancelMail", () => {
   const mockProject = { name: "TEST", path: "/test/project" };
   const mockRster = [
@@ -20,11 +26,20 @@ describe("cancelMail", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.COMMON_PATH = path.resolve("/test/common");
     (getProject as jest.Mock).mockReturnValue(mockProject);
     (getProjects as jest.Mock).mockReturnValue([
       { name: "TEST", path: "/test/project", roster: "/test/project/roster.md", status: "active" },
     ]);
     (getRoster as jest.Mock).mockReturnValue(mockRster);
+  });
+
+  afterEach(() => {
+    if (originalCommonPath === undefined) {
+      delete process.env.COMMON_PATH;
+    } else {
+      process.env.COMMON_PATH = originalCommonPath;
+    }
   });
 
   describe("Cas nominaux", () => {

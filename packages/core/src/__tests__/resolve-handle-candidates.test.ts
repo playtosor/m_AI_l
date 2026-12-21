@@ -1,17 +1,26 @@
-import { resolveHandleCandidatesService } from "../services/resolve-handle-candidates";
+import fs from "fs";
+import os from "os";
 import path from "path";
+import { resolveHandleCandidatesService } from "../services/resolve-handle-candidates";
+
+// Cross-platform (r617): SKILLDOCU and COMMON are real directories built with
+// path.join, because two tests pass them as cwd and the service requires an
+// absolute, existing directory. A hard-coded drive path is not absolute on
+// POSIX, where the Linux CI runner executes this suite.
+const skilldocuDir = fs.mkdtempSync(path.join(os.tmpdir(), "resolve-candidates-skilldocu-"));
+const commonDir = fs.mkdtempSync(path.join(os.tmpdir(), "resolve-candidates-common-"));
 
 const projects = [
   {
     name: "COMMON",
-    path: "C:\\dev\\common",
-    roster: "C:\\dev\\common\\roster.md",
+    path: commonDir,
+    roster: path.join(commonDir, "roster.md"),
     status: "active",
   },
   {
     name: "SKILLDOCU",
-    path: "C:\\dev\\SKILLDOCU",
-    roster: "C:\\dev\\SKILLDOCU\\roster.md",
+    path: skilldocuDir,
+    roster: path.join(skilldocuDir, "roster.md"),
     status: "active",
   },
   {
@@ -35,10 +44,10 @@ const projects = [
 ];
 
 const rosters: Record<string, { handle: string; role: string; mailbox: string; status: string }[]> = {
-  "C:\\dev\\common": [
+  [commonDir]: [
     { handle: "COMMON", role: "Common architect", mailbox: "mailbox_COMMON.md", status: "active" },
   ],
-  "C:\\dev\\SKILLDOCU": [
+  [skilldocuDir]: [
     { handle: "DOC", role: "Doc agent", mailbox: "mailbox_DOC.md", status: "active" },
   ],
   "C:\\dev\\socialUML": [
@@ -111,7 +120,7 @@ describe("resolve-handle-candidates service", () => {
     // V3.0 BAC 2A — S7: cwd must be an absolute, existing directory.
     // S7's existence check rejects this case, so use the project root itself
     // (which exists at the resolution path) to keep the same matching scope.
-    const result = resolveHandleCandidatesService("DOC", undefined, "C:\\dev\\SKILLDOCU");
+    const result = resolveHandleCandidatesService("DOC", undefined, skilldocuDir);
 
     expect(result.current_project_handle).toBe("SKILLDOCU");
     expect(result.current_project_source).toBe("cwd");
@@ -126,7 +135,7 @@ describe("resolve-handle-candidates service", () => {
   });
 
   it("should ignore unrelated projects with missing roster during fallback search", () => {
-    const result = resolveHandleCandidatesService("DATA", undefined, "C:\\dev\\common");
+    const result = resolveHandleCandidatesService("DATA", undefined, commonDir);
 
     expect(result.current_project_handle).toBe("COMMON");
     expect(result.current_project_source).toBe("cwd");
@@ -143,5 +152,10 @@ describe("resolve-handle-candidates service", () => {
     expect(result.resolution_scope_used).toBe("global");
     expect(result.candidates).toHaveLength(1);
     expect(result.skipped_projects).toContain("LABY");
+  });
+
+  afterAll(() => {
+    fs.rmSync(skilldocuDir, { recursive: true, force: true });
+    fs.rmSync(commonDir, { recursive: true, force: true });
   });
 });

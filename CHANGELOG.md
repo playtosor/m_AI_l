@@ -21,6 +21,7 @@ The three are released in lockstep and share one version number.
   write and same 30-day retention as `activity.log`.
 - **Activity feed CLI: `--source activity|reader`** (default `activity`). A
   missing or unknown value exits 1 with an actionable message.
+- Activity feed CLI: `--all` returns every matching entry, with no limit.
 - **The 23 `coord_*` facade functions are public API** of `@m_ai_l/core`, through
   the documented subpath `@m_ai_l/core/dist/coordinateur-helpers` (not
   re-exported from the main entry point). See `packages/core/README.md`.
@@ -42,6 +43,9 @@ The three are released in lockstep and share one version number.
   `dependencies` instead of `peerDependencies`. npm >= 7 already auto-installed
   peers, so the default `npx` path is unchanged; this makes installs with
   `--omit=peer` or `legacy-peer-deps` work too.
+- Activity feed CLI: the `--limit` cap rises from 500 to 10000. A larger value
+  is clamped to 10000 with a warning on stderr. `--all` and `--limit` are
+  mutually exclusive: both together exit 1.
 
 ### Upgrade note — activity feed CLI and consoles
 

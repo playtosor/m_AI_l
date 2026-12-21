@@ -71,7 +71,9 @@ npx -y -p @m_ai_l/mcp m-ai-l-activity-feed --source reader --limit 20
 ```
 
 - `--source activity|reader`: which log to read. Default `activity` (backward compatible); a missing or unknown value exits 1.
-- `--since <date>`: keep entries at or after this date; `--limit <n>`: default 50, max 500
+- `--since <date>`: keep entries at or after this date
+- `--limit <n>`: at most `n` entries. Default 50, maximum 10000. `--limit 0` returns `[]`. A value above 10000 is clamped to 10000 with a warning on stderr; the JSON on stdout stays valid.
+- `--all`: every matching entry, no limit. Mutually exclusive with `--limit`: both together exit 1 with `--all and --limit are mutually exclusive`.
 - Log location: `[COMMON_PATH]/` — `COMMON_PATH` env var, else `~/.m_ai_l/config.json` (`commonPath`); no default
 - Missing log → `[]` with exit 0; malformed lines are skipped (wrong field count, unparseable timestamp); invalid arguments, unconfigured `COMMON_PATH` or corrupt home config → exit 1 with an actionable stderr message
 
